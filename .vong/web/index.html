@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#07070a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-touch-icon" href="/static/icon.png">
+<title>vong · 视频站</title>
+<link rel="stylesheet" href="/static/style.css?v=20261208g">
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 4.8v14.4L20 12z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="7" y="5" width="3.6" height="14" rx="1.2"/><rect x="13.4" y="5" width="3.6" height="14" rx="1.2"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6.5 5v14"/><path d="M18.5 5.4v13.2L8.6 12z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M17.5 5v14"/><path d="M5.5 5.4v13.2L15.4 12z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5 8 12l6.5 7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9.5 5 16 12l-6.5 7"/></symbol>
+  <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="M5 9.5 12 16l7-6.5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.6 15.6 20 20"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h10"/></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9.5h3l4.5-3.6v12.2L7 14.5H4z"/><path d="M15 9a4 4 0 0 1 0 6"/><path d="M17.6 6.6a8 8 0 0 1 0 10.8"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5h3l4.5-3.6v12.2L7 14.5H4z"/><path d="M15.5 9.5 20 14.5M20 9.5 15.5 14.5"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M20 15v5h-5M4 15v5h5"/></symbol>
+  <symbol id="i-screen" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.4"/><rect x="3" y="4.5" width="18" height="3.4" rx="1.4" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-compress" viewBox="0 0 24 24"><path d="M4 9h5V4M20 9h-5V4M15 20v-5h5M9 20v-5H4"/></symbol>
+  <symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.4"/><rect x="12" y="12" width="7" height="5.4" rx="1.2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.6 6.3"/><path d="M20 4.5V11h-6.2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h3.6l2 2.4h7.4a2 2 0 0 1 2 2v7.2a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.2"/><path d="M7.5 5v14M16.5 5v14M3 9.5h4.5M3 14.5h4.5M16.5 9.5H21M16.5 14.5H21"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.4"/><circle cx="8.6" cy="9.6" r="1.6"/><path d="m4.5 17.5 4.8-4.8 3.5 3.5 2.6-2.6 4.1 4.1"/></symbol>
+  <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.6"/><path d="M15.7 15.7 20.5 20.5M10.8 7.8v6M7.8 10.8h6"/></symbol>
+  <symbol id="i-zoom-out" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.6"/><path d="M15.7 15.7 20.5 20.5M7.8 10.8h6"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3.8v11.4"/><path d="m7.4 10.8 4.6 4.6 4.6-4.6"/><path d="M4.5 19.5h15"/></symbol>
+  <symbol id="i-gallery" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.2"/><path d="M3 15.5 8 10l4 4 2.8-2.8L21 17"/><circle cx="8.2" cy="8.6" r="1.2"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M9.5 14.5 14.5 9.5"/><path d="M12.8 7.2 14.6 5.4a3.6 3.6 0 0 1 5.1 5.1l-1.8 1.8"/><path d="M11.2 16.8 9.4 18.6a3.6 3.6 0 0 1-5.1-5.1l1.8-1.8"/></symbol>
+  <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="6" height="6" rx="1.2"/><rect x="14.5" y="3.5" width="6" height="6" rx="1.2"/><rect x="3.5" y="14.5" width="6" height="6" rx="1.2"/><path d="M14.5 14.5h6v6h-6z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.5 9.5 17.5 19.5 7"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4.3L20 8.3 15.7 4 4 15.7z"/><path d="M13.4 6.3 17.7 10.6"/></symbol>
+  <symbol id="i-cc" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.5 10.2a2.2 2.2 0 1 0 0 3.6M16 10.2a2.2 2.2 0 1 0 0 3.6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.6 14.5 9l5.9.7-4.4 4.1 1.2 5.8L12 17l-5.2 2.6 1.2-5.8L3.6 9.7 9.5 9z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7.5h15M9.5 7.5V5h5v2.5M6.5 7.5l.9 11.4a1.6 1.6 0 0 0 1.6 1.6h6a1.6 1.6 0 0 0 1.6-1.6l.9-11.4"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+  <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M5 3.5 19 12l-6.2 1.4L9.6 20z"/></symbol>
+  <symbol id="i-hdd" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2.4"/><path d="M3 13.2h18"/><circle cx="7.2" cy="16.2" r="1.1"/><path d="M12 16.2h5.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.4"/><path d="M9.2 4.5v15"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><rect x="8.2" y="2.6" width="7.6" height="13.4" rx="1.8"/><path d="M10.6 19.4h3.2"/><path d="M4 9.5a8 8 0 0 1 2.4-4.2"/><path d="M4 5.2v4.3h4.3"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><path d="M12 7.6v5.3"/><path d="M12 16.3v.2"/></symbol>
+</svg>
+
+<div class="app" id="app">
+
+  <!-- ================= 桌面端左栏：目录树 ================= -->
+  <aside class="side" id="side">
+    <div class="side-head">
+      <div class="logo">vong<span class="logo-dot"></span></div>
+    </div>
+    <label class="side-search">
+      <svg viewBox="0 0 24 24"><use href="#i-search"/></svg>
+      <input id="treeSearch" type="search" placeholder="搜索视频 / 分类" autocomplete="off">
+    </label>
+    <nav class="tree" id="tree"></nav>
+    <div class="side-foot">
+      <button class="lan-chip" id="lanBtn">
+        <span class="pulse"></span>
+        <span id="lanLabel">正在获取局域网地址…</span>
+      </button>
+      <div class="foot-path" id="rootPath"></div>
+    </div>
+  </aside>
+
+  <div class="dragger" id="dragger"></div>
+
+  <!-- ================= 中间：浏览区 ================= -->
+  <main class="main" id="main">
+    <header class="topbar">
+      <button class="icon-btn mob" id="mBack" aria-label="返回">
+        <svg viewBox="0 0 24 24"><use href="#i-back"/></svg>
+      </button>
+      <button class="icon-btn desk side-toggle" id="btnSide" title="隐藏 / 展开导航">
+        <svg viewBox="0 0 24 24"><use href="#i-panel"/></svg>
+      </button>
+      <div class="crumbs" id="crumbs"></div>
+      <label class="top-search" id="topSearch">
+        <svg viewBox="0 0 24 24"><use href="#i-search"/></svg>
+        <input id="qInput" type="search" placeholder="搜索片名 / 图片 / 分类" autocomplete="off" enterkeyhint="search">
+        <span class="qs-x" id="qClear" role="button" title="关闭搜索">
+          <svg viewBox="0 0 24 24"><use href="#i-x"/></svg>
+        </span>
+      </label>
+      <div class="grow"></div>
+      <label class="ratio-ctl desk" id="ratioCtl" title="拖动调卡片宽度：越窄一行放得越多，双击恢复 150px">
+        <input type="range" id="ratioRange" min="110" max="340" step="10" value="150"
+               aria-label="卡片宽度">
+        <span class="ratio-val" id="ratioVal">150px</span>
+        <span class="ratio-cols" id="ratioCols"></span>
+      </label>
+      <button class="icon-btn" id="btnEdit" title="编辑（多选删除）">
+        <svg viewBox="0 0 24 24"><use href="#i-edit"/></svg>
+      </button>
+      <button class="icon-btn" id="btnSearch" title="搜索">
+        <svg viewBox="0 0 24 24"><use href="#i-search"/></svg>
+      </button>
+      <button class="icon-btn desk" id="btnRescan" title="重新扫描目录">
+        <svg viewBox="0 0 24 24"><use href="#i-refresh"/></svg>
+      </button>
+      <button class="icon-btn" id="btnSet" title="设置 / 添加视频目录">
+        <svg viewBox="0 0 24 24"><use href="#i-gear"/></svg>
+      </button>
+      <button class="icon-btn hidden" id="btnPanel" title="展开播放器">
+        <svg viewBox="0 0 24 24"><use href="#i-panel"/></svg>
+      </button>
+      <button class="icon-btn mob" id="btnShare" title="分享到手机">
+        <svg viewBox="0 0 24 24"><use href="#i-qr"/></svg>
+      </button>
+    </header>
+
+    <div class="browse" id="browse">
+      <div class="home" id="home"></div>
+      <div class="sec-head" id="secHead"><h2 id="secTitle"></h2><span id="secCount"></span>
+        <div class="mfilter" id="mFilter" role="tablist" aria-label="内容类型">
+          <button type="button" data-f="all" class="on">全部</button>
+          <button type="button" data-f="vid">视频</button>
+          <button type="button" data-f="img">图片</button>
+        </div>
+      </div>
+      <div class="grid" id="grid"></div>
+      <div class="empty hidden" id="empty">
+        <svg viewBox="0 0 24 24"><use href="#i-gallery"/></svg>
+        <p>这个位置还没有视频或图片</p>
+        <span>把 mp4 / jpg / png 拖进这个文件夹，点右上角刷新即可</span>
+      </div>
+    </div>
+  </main>
+
+  <!-- ================= 右侧：播放器 ================= -->
+  <section class="stage" id="stage">
+    <div class="player" id="player">
+
+      <div class="pbg" id="pbg"></div>
+      <video id="vid" class="vid" playsinline webkit-playsinline preload="metadata"
+             x5-playsinline x5-video-player-type="h5"></video>
+      <div class="gesture" id="gesture"></div>
+
+      <div class="ovl top" id="pTop">
+        <button class="icon-btn" id="pBack" title="返回">
+          <svg viewBox="0 0 24 24"><use href="#i-back"/></svg>
+        </button>
+        <div class="ptitle">
+          <div class="pname" id="pName">—</div>
+          <div class="psub" id="pSub"></div>
+        </div>
+        <button class="icon-btn" id="pListBtn" title="选集">
+          <svg viewBox="0 0 24 24"><use href="#i-list"/></svg>
+        </button>
+        <button class="icon-btn" id="pCollapse" title="收起播放器">
+          <svg viewBox="0 0 24 24"><use href="#i-panel"/></svg>
+        </button>
+      </div>
+
+      <button class="bigplay" id="pBig" aria-label="播放">
+        <svg viewBox="0 0 24 24"><use href="#i-play"/></svg>
+      </button>
+
+      <div class="ovl bottom" id="pBottom">
+        <div class="seek-meta">
+          <span class="smt-time" id="pTime">00:00 <i>/</i> 00:00</span>
+          <span class="smt-left" id="pRemain">-00:00</span>
+        </div>
+        <div class="seek" id="pSeek" role="slider" aria-label="进度">
+          <div class="seek-track"><div class="seek-buf" id="pBuf"></div></div>
+          <div class="seek-fill" id="pFill"><i></i></div>
+          <div class="seek-knob" id="pKnob"></div>
+          <div class="seek-tip" id="pSeekTip">00:00</div>
+        </div>
+        <div class="ctrls">
+          <div class="grow"></div>
+          <button class="icon-btn" id="pPrev" title="上一集 (PgUp / 滚轮上滑)">
+            <svg viewBox="0 0 24 24"><use href="#i-prev"/></svg>
+          </button>
+          <button class="play-btn" id="pPlay" title="播放/暂停 (空格)">
+            <svg viewBox="0 0 24 24"><use href="#i-play"/></svg>
+          </button>
+          <button class="icon-btn" id="pNext" title="下一集 (PgDn / 滚轮下滑)">
+            <svg viewBox="0 0 24 24"><use href="#i-next"/></svg>
+          </button>
+          <div class="grow"></div>
+          <div class="vol desk">
+            <button class="icon-btn" id="pMute" title="静音 (M)">
+              <svg viewBox="0 0 24 24"><use href="#i-volume"/></svg>
+            </button>
+            <input type="range" id="pVol" min="0" max="1" step="0.02" value="1" aria-label="音量">
+          </div>
+          <button class="txt-btn" id="pRate" title="倍速">1.0x</button>
+          <button class="icon-btn" id="pSubBtn" title="字幕">
+            <svg viewBox="0 0 24 24"><use href="#i-cc"/></svg>
+          </button>
+          <button class="icon-btn desk" id="pPip" title="画中画">
+            <svg viewBox="0 0 24 24"><use href="#i-pip"/></svg>
+          </button>
+          <button class="icon-btn mob hidden" id="pRot" title="横屏铺满">
+            <svg viewBox="0 0 24 24"><use href="#i-rotate"/></svg>
+          </button>
+          <button class="icon-btn touchui" id="pNative" title="系统全屏（隐藏地址栏，手势不可用）">
+            <svg viewBox="0 0 24 24"><use href="#i-screen"/></svg>
+          </button>
+          <button class="icon-btn" id="pFull" title="铺满网页 (F)">
+            <svg viewBox="0 0 24 24"><use href="#i-expand"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="splash" id="pToast"></div>
+      <div class="zap left" id="zapL"><span>−10s</span></div>
+      <div class="zap right" id="zapR"><span>+10s</span></div>
+      <div class="rate-chip" id="rateChip">2x 快进中</div>
+      <div class="loader" id="pLoader"><i></i></div>
+      <div class="prep" id="pPrep">
+        <div class="prep-t" id="pPrepT">正在准备这个视频…</div>
+        <div class="prep-bar"><i id="pPrepBar"></i></div>
+        <div class="prep-s" id="pPrepS">首次播放需要转换一次，之后直接秒开</div>
+      </div>
+
+      <div class="perr" id="pErr">
+        <div class="perr-box">
+          <div class="perr-ico"><svg viewBox="0 0 24 24"><use href="#i-alert"/></svg></div>
+          <b>这个视频放不了</b>
+          <p id="pErrWhy"></p>
+          <div class="perr-btns">
+            <button class="btn small" id="pErrRetry">再试一次</button>
+            <button class="btn small plain" id="pErrClose">关掉播放器</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="drawer-mask" id="drawerMask"></div>
+      <div class="drawer" id="drawer">
+        <div class="drawer-bar" id="drawerBar"></div>
+        <div class="drawer-head" id="drawerHead">
+          <b>选集</b>
+          <span id="drawerCount"></span>
+          <button class="hold-spd" id="seekStep" title="左右滑动拖进度时，一次最多能拖多远，点击切换">滑动 1分</button>
+          <button class="hold-spd" id="holdSpd" title="按住画面右半边快进、左半边快退的倍速，点击切换">长按 2x</button>
+          <button class="hold-spd" id="pSync" title="觉得声音和画面错位了，点一下重新对齐">音画对齐</button>
+          <button class="icon-btn ghost" id="drawerClose" title="关闭">
+            <svg viewBox="0 0 24 24"><use href="#i-x"/></svg>
+          </button>
+        </div>
+        <div class="eps" id="pEps"></div>
+      </div>
+    </div>
+
+    <div class="stage-empty" id="stageEmpty">
+      <div class="se-art"><svg viewBox="0 0 24 24"><use href="#i-film"/></svg></div>
+      <p>双击中间的视频开始播放</p>
+      <span>滚轮 / 上下键切换上下集 · 空格暂停</span>
+    </div>
+  </section>
+</div>
+
+<!-- 编辑模式底部条 -->
+<div class="editbar" id="editBar">
+  <span class="eb-count" id="ebCount">未选择</span>
+  <button class="eb-del" id="ebDel" disabled title="删除选中的文件 / 文件夹">
+    <svg viewBox="0 0 24 24"><use href="#i-trash"/></svg>
+  </button>
+</div>
+
+<!-- 右键菜单 -->
+<div class="cmenu" id="cmenu" hidden></div>
+
+<!-- 删除确认 -->
+<div class="sheet" id="confirmSheet">
+  <div class="sheet-body narrow">
+    <div class="sheet-head"><b id="cfTitle">删除视频</b>
+      <button class="icon-btn ghost" id="cfClose" title="关闭"><svg viewBox="0 0 24 24"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="cf-body">
+      <p id="cfText">确定删除吗？</p>
+      <div class="cf-note">直接从硬盘上删掉，不进回收站，删了找不回来。</div>
+    </div>
+    <div class="cf-foot">
+      <button class="btn" id="cfCancel">取消</button>
+      <button class="btn danger" id="cfOk">删除</button>
+    </div>
+  </div>
+</div>
+
+<!-- 局域网分享层 -->
+<div class="sheet" id="lanSheet">
+  <div class="sheet-body narrow">
+    <div class="sheet-head"><b>手机上观看</b><button class="icon-btn ghost" id="lanClose"><svg viewBox="0 0 24 24"><use href="#i-x"/></svg></button></div>
+    <div class="lan-body">
+      <div class="qr-wrap"><img id="qrImg" alt="扫码打开"></div>
+      <div class="lan-tip">手机连同一个 WiFi，扫码或直接输入地址</div>
+      <div class="lan-url" id="lanUrl">—</div>
+      <button class="btn primary" id="lanCopy"><svg viewBox="0 0 24 24"><use href="#i-link"/></svg>复制地址</button>
+      <div class="lan-alt" id="lanAlt"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 设置：视频目录 -->
+<div class="sheet" id="setSheet">
+  <div class="sheet-body narrow tall">
+    <div class="sheet-head"><b>设置</b><button class="icon-btn ghost" id="setClose" title="关闭"><svg viewBox="0 0 24 24"><use href="#i-x"/></svg></button></div>
+    <div class="set-body">
+      <div class="set-label">站点根目录</div>
+      <div class="dir-row">
+        <div class="dr-main"><b id="baseName">—</b><span id="basePath">—</span></div>
+      </div>
+      <div class="set-label">额外视频目录 <span class="set-hint">可以在别的盘符</span></div>
+      <div id="mountList"></div>
+      <button class="btn primary" id="addMount"><svg viewBox="0 0 24 24"><use href="#i-plus"/></svg>添加文件夹</button>
+      <div class="set-tip">加到这里的目录会出现在左侧导航，也会出现在首页。<br>视频不用挪位置，原盘符断了才会读不到。</div>
+
+      <div class="set-label">操作方式 <span class="set-hint">中间列表</span></div>
+      <label class="opt-row">
+        <div class="ico"><svg viewBox="0 0 24 24"><use href="#i-cursor"/></svg></div>
+        <div class="dr-main">
+          <b>模仿 Windows 操作</b>
+          <span>单击选中，双击打开；Shift 连选，Ctrl 加减选</span>
+        </div>
+        <span class="switch"><input type="checkbox" id="winModeChk" checked><i></i></span>
+      </label>
+      <div class="set-tip">默认勾选。取消后恢复为单击直接打开视频；触屏设备始终单击打开。</div>
+
+      <div class="set-label">播放兼容 <span class="set-hint">转码缓存</span></div>
+      <div class="dir-row">
+        <div class="ico"><svg viewBox="0 0 24 24"><use href="#i-film"/></svg></div>
+        <div class="dr-main"><b id="cacheSize">—</b><span id="cacheInfo">检查中…</span></div>
+        <button class="del" id="cacheClear" title="清空转码缓存">清空</button>
+      </div>
+      <div class="set-tip">HEVC / AV1 / MKV 这些浏览器解不了的，会自动转一份放在这里；转过的下次直接秒开。</div>
+    </div>
+  </div>
+</div>
+
+<!-- 目录选择器 -->
+<div class="sheet" id="pickSheet">
+  <div class="sheet-body narrow tall">
+    <div class="sheet-head"><b>选择文件夹</b><button class="icon-btn ghost" id="pickClose" title="关闭"><svg viewBox="0 0 24 24"><use href="#i-x"/></svg></button></div>
+    <div class="pick-bar">
+      <button class="icon-btn ghost" id="pickUp" title="上一层"><svg viewBox="0 0 24 24"><use href="#i-back"/></svg></button>
+      <span class="pick-path" id="pickPath">—</span>
+    </div>
+    <div class="pick-list" id="pickList"></div>
+    <div class="pick-foot"><button class="btn primary" id="pickOk">选这个文件夹</button></div>
+  </div>
+</div>
+
+<!-- 图片灯箱：桌面滚轮缩放、拖拽平移；手机双指缩放、双击放大、左右滑动切换 -->
+<div class="lightbox" id="lightbox" aria-hidden="true" inert>
+  <div class="lb-top">
+    <div class="lb-title">
+      <b id="lbName">—</b>
+      <span id="lbMeta"></span>
+    </div>
+    <div class="lb-acts">
+      <button class="icon-btn" id="lbFull" title="全屏显示">
+        <svg viewBox="0 0 24 24"><use href="#i-expand"/></svg>
+      </button>
+      <a class="icon-btn" id="lbDown" href="#" download title="下载原图">
+        <svg viewBox="0 0 24 24"><use href="#i-download"/></svg>
+      </a>
+      <button class="icon-btn" id="lbClose" title="关闭右侧窗口">
+        <svg viewBox="0 0 24 24"><use href="#i-panel"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="lb-stage" id="lbStage">
+    <img id="lbImg" alt="" draggable="false">
+    <img id="lbImg2" class="lb-ghost" alt="" draggable="false">
+    <div class="lb-err" id="lbErr">这张图片打不开</div>
+    <div class="lb-hint" id="lbHint">双击 / 双指缩放 · 左右滑动切换</div>
+  </div>
+
+  <button class="lb-nav prev" id="lbPrev" title="上一张 (←)">
+    <svg viewBox="0 0 24 24"><use href="#i-back"/></svg>
+  </button>
+  <button class="lb-nav next" id="lbNext" title="下一张 (→)">
+    <svg viewBox="0 0 24 24"><use href="#i-chev"/></svg>
+  </button>
+
+  <div class="lb-bottom">
+    <button class="icon-btn" id="lbZoomOut" title="缩小 (-)">
+      <svg viewBox="0 0 24 24"><use href="#i-zoom-out"/></svg>
+    </button>
+    <span class="lb-zoom" id="lbZoom">100%</span>
+    <button class="icon-btn" id="lbZoomIn" title="放大 (+)">
+      <svg viewBox="0 0 24 24"><use href="#i-zoom-in"/></svg>
+    </button>
+    <div class="lb-count" id="lbCount">1 / 1</div>
+  </div>
+</div>
+
+<script src="/static/app.js?v=20261208g"></script>
+</body>
+</html>

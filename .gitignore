@@ -1,0 +1,24 @@
+# 视频文件（不上传）
+*.mp4
+*.mkv
+*.avi
+*.mov
+*.webm
+*.flv
+*.wmv
+*.m4v
+*.vob
+*.rmvb
+*.3gp
+*.ts
+*.part
+
+# 运行时数据：配置、观看进度、日志、缩略图、视频缓存
+.vong/data/
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 工作区本地数据
+.workbuddy/
