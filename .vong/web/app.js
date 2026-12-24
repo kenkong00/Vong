@@ -35,6 +35,11 @@
     filter: 'all',
   };
   try { S.winMode = localStorage.getItem('vong.winmode') !== '0'; } catch (e) { /* ignore */ }
+  const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+  try {
+    const savedRate = parseFloat(localStorage.getItem('vong.rate') || '');
+    if (RATES.indexOf(savedRate) >= 0) S.rate = savedRate;
+  } catch (e) { /* ignore */ }
   /* 模仿 Windows：单击选中、双击打开。触屏上双击不可靠，仍保持单击打开 */
   const winModeActive = () => !!S.winMode && !TOUCH_UI;
 
@@ -57,7 +62,19 @@
     return m ? `${m}:${String(s).padStart(2, '0')}` : `0:${String(s).padStart(2, '0')}`;
   };
   const baseName = (p) => p.split('/').pop() || p;
-  const stem = (n) => n.replace(/\.(mp4|m4v|mov|webm|mkv|avi|wmv|flv|ts|mpg|mpeg|3gp|rmvb|rm|asf|vob|ogv|m2ts|mts|f4v|jpg|jpeg|jfif|png|webp|gif|bmp|avif|svg|tif|tiff)$/i, '');
+  const stem = (n) => n.replace(/\.(mp4|m4v|mov|webm|mkv|avi|wmv|flv|ts|mpg|mpeg|3gp|rmvb|rm|asf|vob|ogv|m2ts|mts|f4v|jpg|jpeg|jfif|png|webp|gif|bmp|avif|svg|tif|tiff|mp3|wav|flac|m4a|aac|ogg|oga|opus|wma|aiff|aif|fbx|glb|gltf|obj|stl|ply)$/i, '');
+  const AUDIO_RE = /\.(mp3|wav|flac|m4a|aac|ogg|oga|opus|wma|aiff|aif)$/i;
+  const MODEL_RE = /\.(fbx|glb|gltf|obj|stl|ply)$/i;
+  const isAudItem = (v) => !!(v && (v.kind === 'aud' || AUDIO_RE.test(v.name || v.path || '')));
+  const isModelItem = (v) => !!(v && (v.kind === '3d' || MODEL_RE.test(v.name || v.path || '')));
+  /* 按路径判断该用哪个窗口打开：img 灯箱 / aud 音频 / 3d 模型 / vid 视频 */
+  function mediaTypeOf(p) {
+    if (!p) return '';
+    if (AUDIO_RE.test(p)) return 'aud';
+    if (MODEL_RE.test(p)) return '3d';
+    if (/\.(jpg|jpeg|jfif|png|webp|gif|bmp|avif|svg|tif|tiff)$/i.test(p)) return 'img';
+    return 'vid';
+  }
 
   async function api(path, opt) {
     const r = await fetch(path, Object.assign({ cache: 'no-store' }, opt || {}));
@@ -82,7 +99,8 @@
 
   function listHasPath(path) {
     if (!S.list || !path) return false;
-    return [].concat(S.list.videos || [], S.list.images || []).some((x) => x.path === path);
+    return [].concat(S.list.videos || [], S.list.images || [],
+      S.list.audios || [], S.list.models || []).some((x) => x.path === path);
   }
 
   function dirForMedia(path) {
@@ -152,7 +170,10 @@
       if (S.dir === '') renderGrid(S.list);
     });
     if (v) {
-      if (isImgItem({ path: v, name: baseName(v) })) openLightboxAt(v);
+      const t = mediaTypeOf(v);
+      if (t === 'img') openLightboxAt(v);
+      else if (t === 'aud') await playAudio(v, { push: false });
+      else if (t === '3d') await openModel(v, { push: false });
       else await playPath(v, { push: false });
     }
     bindGlobal();
@@ -172,6 +193,7 @@
 
   function saveProgress(force) {
     const v = V;
+    if (typeof AU !== 'undefined' && (AU.on || M3.on)) return;   // 音频/3D 模式下 S.mediaPath 指向的不是 video 里的内容
     // 必须用“当前真正加载在 video 里的路径”，不能用 S.current：
     // 切到下一个视频时 S.current 已经先变了，而旧视频的 pause / timeupdate
     // 事件还可能晚一步触发，否则会把旧进度写到新视频名下。
@@ -287,7 +309,9 @@
 
   function renderHome(d) {
     const home = $('#home');
-    if (d.path !== '') { home.innerHTML = ''; return; }
+    // “继续观看”常驻在列表顶部：以前只在首页(d.path==='')显示，一旦打开子目录
+    // （尤其启动时带上次播放参数）就整个清空，看起来像“被截断/没显示”。
+    // 现在无论当前在哪个目录都渲染，点它播放时 playPath 会把列表定位到视频所在目录。
     const recent = Object.keys(S.progress)
       .map((k) => Object.assign({ path: k }, S.progress[k]))
       .filter((v) => v && v.d)
@@ -296,14 +320,21 @@
     if (!recent.length) { home.innerHTML = ''; return; }
     const cards = recent.map((r) => {
       const pct = Math.min(100, (r.t / r.d) * 100);
-      const folder = baseName(r.path.split('/').slice(0, -1).join('/')) || S.cfg.rootName;
+      const folder = folderLabel(r.path.split('/').slice(0, -1).join('/')) || S.cfg.rootName;
+      const ty = mediaTypeOf(r.path);
+      const thumb = ty === 'aud'
+        ? `<div class="m-ico aud">${icon('audio')}</div>`
+        : (ty === '3d'
+          ? `<div class="m-ico m3">${icon('cube')}</div>`
+          : `<img data-thumb src="${thumbURL(r.path)}" loading="lazy" decoding="async" alt="">`);
+      const cont = ty === 'aud' ? '听到' : '看到';
       return `<button class="mini-card" data-path="${esc(r.path)}">
         <div class="mt">
+          ${thumb}
           <div class="ph">${fmtShort(r.t)} / ${fmtShort(r.d)}</div>
-          <img data-thumb src="${thumbURL(r.path)}" loading="lazy" decoding="async" alt="">
           <div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>
         </div>
-        <div class="mc"><b>${esc(stem(baseName(r.path)))}</b><span>${esc(folder)} · 看到 ${fmt(r.t)}</span></div>
+        <div class="mc"><b>${esc(stem(baseName(r.path)))}</b><span>${esc(folder)} · ${cont} ${fmt(r.t)}</span></div>
       </button>`;
     }).join('');
     home.innerHTML = `<section class="shelf">
@@ -312,7 +343,7 @@
       <div class="shelf-row">${cards}</div>
     </section>`;
     $('#home').querySelectorAll('.mini-card').forEach((el) => {
-      el.onclick = () => playPath(el.dataset.path);
+      el.onclick = () => openMediaByPath(el.dataset.path);
     });
     bindImgs($('#home'));
     $('#clearRecent').onclick = async () => {
@@ -334,6 +365,8 @@
   /* 一张视频卡的 HTML（列表和搜索结果共用） */
   function vcardHTML(v) {
     if (isImgItem(v)) return icardHTML(v);
+    if (isAudItem(v)) return acardHTML(v);
+    if (isModelItem(v)) return mcardHTML(v);
     const p = getProg(v.path);
     const pct = p ? Math.min(100, (p.t / p.d) * 100) : 0;
     const dur = p && p.d ? fmt(p.d) : '';
@@ -381,24 +414,78 @@
       </article>`;
   }
 
+  /* 一张音频卡：点击在右侧播放 */
+  function acardHTML(v) {
+    const nm = stem(v.name || baseName(v.path));
+    const ext = ((v.ext || (v.name || '').split('.').pop() || '').replace('.', '') || '音频').toUpperCase();
+    const p = getProg(v.path);
+    const pct = p ? Math.min(100, (p.t / p.d) * 100) : 0;
+    const sub = [p ? ('听到 ' + fmt(p.t)) : '', v.sizeText || '', v.folder && searchQ ? v.folder : '']
+      .filter(Boolean).join(' · ') || ext;
+    return `<article class="card" data-kind="aud" data-path="${esc(v.path)}" tabindex="0" role="button">
+        <div class="thumb">
+          <div class="ph">${icon('audio')}<div class="hint">音频</div></div>
+          <span class="kind">${icon('audio')}</span>
+          <span class="eq" title="正在播放"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg></span>
+          <span class="pick"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>
+          ${pct ? `<div class="tag">听 ${Math.round(pct)}%</div>` : ''}
+          <span class="badge">${esc(v.sizeText || ext)}</span>
+          ${pct ? `<div class="wbar"><i style="width:${pct.toFixed(1)}%"></i></div>` : ''}
+        </div>
+        <div class="meta">
+          <div class="cname">${esc(nm)}</div>
+          <div class="csub">${esc(sub)}</div>
+        </div>
+      </article>`;
+  }
+
+  /* 一张 3D 模型卡：点击在右侧查看器里打开 */
+  function mcardHTML(v) {
+    const nm = stem(v.name || baseName(v.path));
+    const ext = ((v.ext || (v.name || '').split('.').pop() || '').replace('.', '') || '3D').toUpperCase();
+    const sub = [ext, v.sizeText || '', v.folder && searchQ ? v.folder : ''].filter(Boolean).join(' · ');
+    return `<article class="card" data-kind="3d" data-path="${esc(v.path)}" tabindex="0" role="button">
+        <div class="thumb">
+          <div class="ph">${icon('cube')}<div class="hint">3D 模型</div></div>
+          <span class="kind">${icon('cube')}</span>
+          <span class="pick"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>
+          <span class="badge">${esc(ext)}</span>
+        </div>
+        <div class="meta">
+          <div class="cname">${esc(nm)}</div>
+          <div class="csub">${esc(sub)}</div>
+        </div>
+      </article>`;
+  }
+
   function renderGrid(d) {
     if (searchQ) return renderSearch();
     const grid = $('#grid');
     const title = d.path ? d.name : '全部内容';
     $('#secTitle').textContent = title;
-    const vids = S.filter === 'img' ? [] : (d.videos || []);
-    const imgs = S.filter === 'vid' ? [] : (d.images || []);
+    const vids = (S.filter === 'all' || S.filter === 'vid') ? (d.videos || []) : [];
+    const imgs = (S.filter === 'all' || S.filter === 'img') ? (d.images || []) : [];
+    const auds = (S.filter === 'all' || S.filter === 'aud') ? (d.audios || []) : [];
+    const mods = (S.filter === 'all' || S.filter === '3d') ? (d.models || []) : [];
     const bits = [];
     if (d.dirs.length) bits.push(d.dirs.length + ' 个分类');
     if (vids.length) bits.push(vids.length + ' 个视频');
     if (imgs.length) bits.push(imgs.length + ' 张图片');
+    if (auds.length) bits.push(auds.length + ' 个音频');
+    if (mods.length) bits.push(mods.length + ' 个 3D');
     $('#secCount').textContent = bits.join(' · ');
 
     let html = '';
     d.dirs.forEach((f) => {
       const fp = folderProgress(f.path);
       const pct = fp && fp.d ? Math.min(100, (fp.t / fp.d) * 100) : 0;
-      const nv = f.count || 0, ni = f.imgCount || 0;
+      const fpWord = fp && AUDIO_RE.test(fp.path || '') ? '听过' : '看过';
+      const nv = f.count || 0, ni = f.imgCount || 0, na = f.audioCount || 0, nm = f.modelCount || 0;
+      const all = [];
+      if (nv) all.push(nv + ' 个视频');
+      if (ni) all.push(ni + ' 张图片');
+      if (na) all.push(na + ' 个音频');
+      if (nm) all.push(nm + ' 个 3D');
       let sub;
       if (fp) {
         sub = `继续 ${esc(stem(baseName(fp.path)))}`;
@@ -406,23 +493,24 @@
         sub = ni ? ni + ' 张图片' : '空文件夹';
       } else if (S.filter === 'vid') {
         sub = nv ? nv + ' 个视频' : '空文件夹';
+      } else if (S.filter === 'aud') {
+        sub = na ? na + ' 个音频' : '空文件夹';
+      } else if (S.filter === '3d') {
+        sub = nm ? nm + ' 个 3D 模型' : '空文件夹';
       } else {
-        const ps = [];
-        if (nv) ps.push(nv + ' 个视频');
-        if (ni) ps.push(ni + ' 张图片');
-        sub = ps.length ? ps.join(' · ') : '空文件夹';
+        sub = all.length ? all.join(' · ') : '空文件夹';
       }
       if (f.mount) {
-        const ps = [];
-        if (nv) ps.push(nv + ' 个视频');
-        if (ni) ps.push(ni + ' 张图片');
-        sub = '外部目录 · ' + (ps.length ? ps.join(' · ') : '空');
+        sub = '外部目录 · ' + (all.length ? all.join(' · ') : '空');
       }
-      const big = S.filter === 'img' ? ni : (S.filter === 'vid' ? nv : nv + ni);
+      const byFilter = { img: ni, vid: nv, aud: na, '3d': nm };
+      const big = S.filter === 'all' ? (nv + ni + na + nm) : (byFilter[S.filter] || 0);
       const hint = S.filter === 'img' ? (ni ? '张图片' : '待放入图片')
-        : (S.filter === 'vid' ? (nv ? '个视频' : '待放入视频')
-          : (nv + ni ? '个视频 / 图片' : '待放入内容'));
-      html += `<article class="card" data-kind="dir" data-path="${esc(f.path)}" data-count="${nv + ni}" tabindex="0" role="button">
+        : S.filter === 'vid' ? (nv ? '个视频' : '待放入视频')
+          : S.filter === 'aud' ? (na ? '个音频' : '待放入音频')
+            : S.filter === '3d' ? (nm ? '个 3D 模型' : '待放入 3D')
+              : (all.length ? '个视频 / 图片 / 音频 / 3D' : '待放入内容');
+      html += `<article class="card" data-kind="dir" data-path="${esc(f.path)}" data-count="${nv + ni + na + nm}" tabindex="0" role="button">
         <div class="thumb">
           <div class="ph">
             ${icon(f.mount ? 'hdd' : 'folder')}
@@ -432,7 +520,7 @@
           <img data-thumb src="${thumbURL(f.path, true)}" loading="lazy" decoding="async" alt="">
           <span class="kind">${icon(f.mount ? 'hdd' : 'folder')}</span>
           <span class="pick"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>
-          ${fp ? `<div class="tag">看过 ${Math.round(pct)}%</div>` : ''}
+          ${fp ? `<div class="tag">${fpWord} ${Math.round(pct)}%</div>` : ''}
           ${pct ? `<div class="wbar"><i style="width:${pct.toFixed(1)}%"></i></div>` : ''}
         </div>
         <div class="meta">
@@ -443,6 +531,8 @@
     });
     vids.forEach((v) => { html += vcardHTML(v); });
     imgs.forEach((v) => { html += icardHTML(v); });
+    auds.forEach((v) => { html += acardHTML(v); });
+    mods.forEach((v) => { html += mcardHTML(v); });
 
     grid.innerHTML = '';
     grid.insertAdjacentHTML('beforeend', html);
@@ -450,10 +540,14 @@
       setEmpty('这个位置还没有图片', '把 jpg / png / webp 拖进这个文件夹，点右上角刷新即可');
     } else if (S.filter === 'vid') {
       setEmpty('这个位置还没有视频', '把 mp4 拖进这个文件夹，点右上角刷新即可');
+    } else if (S.filter === 'aud') {
+      setEmpty('这个位置还没有音频', '把 mp3 / flac / wav / m4a 拖进这个文件夹，点右上角刷新即可');
+    } else if (S.filter === '3d') {
+      setEmpty('这个位置还没有 3D 模型', '把 fbx / glb / gltf / obj / stl 拖进这个文件夹，点右上角刷新即可');
     } else {
-      setEmpty('这个位置还没有视频或图片', '把 mp4 / jpg / png 拖进这个文件夹，点右上角刷新即可');
+      setEmpty('这个位置还没有内容', '把视频 / 图片 / 音频 / 3D 模型拖进这个文件夹，点右上角刷新即可');
     }
-    $('#empty').classList.toggle('hidden', !!(d.dirs.length || vids.length || imgs.length));
+    $('#empty').classList.toggle('hidden', !!(d.dirs.length || vids.length || imgs.length || auds.length || mods.length));
 
     bindCards(grid);
     bindImgs(grid);
@@ -466,7 +560,7 @@
   function renderSearch() {
     const grid = $('#grid');
     const items = searchItems.filter((x) => S.filter === 'all'
-      || (S.filter === 'vid' ? !isImgItem(x) : isImgItem(x)));
+      || mediaTypeOf(x.path || x.name) === S.filter);
     $('#secTitle').textContent = '搜索：' + searchQ;
     $('#secCount').textContent = items.length + ' 个结果';
     grid.innerHTML = items.map(vcardHTML).join('');
@@ -548,7 +642,16 @@
     const grid = $('#grid');
     if (grid) grid.querySelectorAll('.card.sel').forEach((c) => c.classList.remove('sel'));
     card.classList.add('sel');
-    playPath(p);
+    openMediaByPath(p);
+  }
+
+  /* 按文件类型分发到对应窗口：图片灯箱 / 音频播放器 / 3D 查看器 / 视频播放器 */
+  function openMediaByPath(path, opt) {
+    const t = mediaTypeOf(path);
+    if (t === 'img') { openLightboxAt(path); return; }
+    if (t === 'aud') { playAudio(path, opt); return; }
+    if (t === '3d') { openModel(path, opt); return; }
+    playPath(path, opt);
   }
 
   $('#mBack').onclick = () => {
@@ -684,28 +787,33 @@
     const map = new Map();
     $$('#grid .card').forEach((c) => map.set(c.dataset.path, c));
     $$('#tree .tnode').forEach((n) => { if (!map.has(n.dataset.path)) map.set(n.dataset.path, n); });
-    let nVid = 0, nImg = 0, nDir = 0, nInside = 0;
+    let nVid = 0, nImg = 0, nAud = 0, nMod = 0, nDir = 0, nInside = 0;
     cfPaths.forEach((p) => {
       const it = cardInfo(p, map);
       if (it.dir) { nDir++; nInside += it.count; }
       else if (it.kind === 'img') { nImg++; }
+      else if (it.kind === 'aud') { nAud++; }
+      else if (it.kind === '3d') { nMod++; }
       else { nVid++; }
     });
     let head;
     if (cfPaths.length === 1) {
       const it = cardInfo(cfPaths[0], map);
+      const label = { img: '图片', aud: '音频', '3d': '3D 模型' }[it.kind] || '视频';
       head = it.dir
         ? `确定删除文件夹《${esc(it.name)}》吗？`
-        : `确定删除${it.kind === 'img' ? '图片' : '视频'}《${esc(it.name)}》吗？`;
+        : `确定删除${label}《${esc(it.name)}》吗？`;
     } else {
       const bits = [];
       if (nVid) bits.push(nVid + ' 个视频');
       if (nImg) bits.push(nImg + ' 张图片');
+      if (nAud) bits.push(nAud + ' 个音频');
+      if (nMod) bits.push(nMod + ' 个 3D 模型');
       if (nDir) bits.push(nDir + ' 个文件夹');
       head = `确定删除选中的 ${bits.join(' + ')}吗？`;
     }
     if (nDir) {
-      head += `<div class="cf-warn">文件夹会整个删掉，里面的 ${nInside} 个视频/图片一起消失</div>`;
+      head += `<div class="cf-warn">文件夹会整个删掉，里面的 ${nInside} 个文件一起消失</div>`;
     }
     $('#cfText').innerHTML = head;
     $('#confirmSheet').classList.add('open');
@@ -744,17 +852,28 @@
     const dirs = (d && d.folders) || [];
     if (gone.length) dropCards(gone, dirs);
     if (gone.length) {
-      const fileVids = gone.filter((p) => !/\.(jpg|jpeg|jfif|png|webp|gif|bmp|avif|svg|tif|tiff)$/i.test(p)).length;
-      const fileImgs = gone.length - fileVids;
+      const fileImgs = gone.filter((p) => /\.(jpg|jpeg|jfif|png|webp|gif|bmp|avif|svg|tif|tiff)$/i.test(p)).length;
+      const fileAuds = gone.filter((p) => AUDIO_RE.test(p)).length;
+      const fileMods = gone.filter((p) => MODEL_RE.test(p)).length;
+      const fileVids = gone.length - fileImgs - fileAuds - fileMods;
       let msg;
       if (dirs.length) {
         const dv = dirs.reduce((s, x) => s + (x.videos || 0), 0);
         const di = dirs.reduce((s, x) => s + (x.images || 0), 0);
-        msg = `已删除 ${dirs.length} 个文件夹（共 ${dv} 个视频 · ${di} 张图片）`;
+        const da = dirs.reduce((s, x) => s + (x.audios || 0), 0);
+        const dm = dirs.reduce((s, x) => s + (x.models || 0), 0);
+        const parts = [];
+        if (dv) parts.push(dv + ' 个视频');
+        if (di) parts.push(di + ' 张图片');
+        if (da) parts.push(da + ' 个音频');
+        if (dm) parts.push(dm + ' 个 3D');
+        msg = `已删除 ${dirs.length} 个文件夹（共 ${parts.join(' · ') || '无媒体'}）`;
       } else {
         const bits = [];
         if (fileVids) bits.push(fileVids + ' 个视频');
         if (fileImgs) bits.push(fileImgs + ' 张图片');
+        if (fileAuds) bits.push(fileAuds + ' 个音频');
+        if (fileMods) bits.push(fileMods + ' 个 3D 模型');
         msg = `已删除 ${bits.join(' · ')}`;
       }
       if (bad.length) msg += `，${bad.length} 个失败`;
@@ -776,7 +895,7 @@
     // 左栏树：先记下各目录带走的媒体数，删掉对应行，再把上级的计数减掉
     const weight = new Map(paths.map((p) => [p, 1]));
     (dirs || []).forEach((d) => {
-      if (d && d.path) weight.set(d.path, (d.videos || 0) + (d.images || 0));
+      if (d && d.path) weight.set(d.path, (d.videos || 0) + (d.images || 0) + (d.audios || 0) + (d.models || 0));
     });
     Array.from(set).forEach((p) => removeTreePath(p));
     bumpTreeCounts(weight);
@@ -785,6 +904,8 @@
     if (S.list) {
       if (S.list.videos) S.list.videos = S.list.videos.filter((v) => !set.has(v.path));
       if (S.list.images) S.list.images = S.list.images.filter((v) => !set.has(v.path));
+      if (S.list.audios) S.list.audios = S.list.audios.filter((v) => !set.has(v.path));
+      if (S.list.models) S.list.models = S.list.models.filter((v) => !set.has(v.path));
       if (S.list.dirs) S.list.dirs = S.list.dirs.filter((f) => !set.has(f.path));
     }
     if (searchItems && searchItems.length) searchItems = searchItems.filter((v) => !gone(v.path));
@@ -792,6 +913,8 @@
     paintEditBar();
     updateCount();
     if (S.current && gone(S.current.path)) closePlayer();
+    if (AU.on && gone(AU.path)) closeAudio();
+    if (M3.on && gone(M3.path)) closeModel();
     if (LB.items && LB.items.some((x) => gone(x.path))) {
       LB.items = LB.items.filter((x) => !gone(x.path));
       if (!LB.items.length) closeLightbox();
@@ -809,26 +932,34 @@
   function updateCount() {
     if (searchQ) { $('#secCount').textContent = searchItems.length + ' 个结果'; return; }
     if (!S.list) return;
+    const on = (k) => S.filter === 'all' || S.filter === k;
     const bits = [];
-    const nv = S.filter === 'img' ? 0 : ((S.list.videos && S.list.videos.length) || 0);
-    const ni = S.filter === 'vid' ? 0 : ((S.list.images && S.list.images.length) || 0);
+    const nv = on('vid') ? ((S.list.videos && S.list.videos.length) || 0) : 0;
+    const ni = on('img') ? ((S.list.images && S.list.images.length) || 0) : 0;
+    const na = on('aud') ? ((S.list.audios && S.list.audios.length) || 0) : 0;
+    const nm = on('3d') ? ((S.list.models && S.list.models.length) || 0) : 0;
     if (S.list.dirs && S.list.dirs.length) bits.push(S.list.dirs.length + ' 个分类');
     if (nv) bits.push(nv + ' 个视频');
     if (ni) bits.push(ni + ' 张图片');
+    if (na) bits.push(na + ' 个音频');
+    if (nm) bits.push(nm + ' 个 3D');
     $('#secCount').textContent = bits.join(' · ');
   }
 
   /* ---------- 右键 / 长按菜单 ---------- */
   const menu = $('#cmenu');
   function closeMenu() { menu.hidden = true; menu.innerHTML = ''; }
-  function openMenu(x, y, items) {
-    menu.innerHTML = items.map((i) => (i.sep
-      ? '<div class="sep"></div>'
-      : `<button data-act="${i.act}"${i.cls ? ` class="${i.cls}"` : ''}${i.dis ? ' disabled' : ''}>${i.label}</button>`)).join('');
+  function openMenu(x, y, items, above) {
+    menu.innerHTML = items.map((i) => {
+      if (i.sep) return '<div class="sep"></div>';
+      const cls = [i.cls, i.on ? 'on' : ''].filter(Boolean).join(' ');
+      return `<button data-act="${i.act}"${cls ? ` class="${cls}"` : ''}${i.dis ? ' disabled' : ''}>${i.label}</button>`;
+    }).join('');
     menu.hidden = false;
     const r = menu.getBoundingClientRect();
     const px = Math.max(8, Math.min(x, window.innerWidth - r.width - 8));
-    const py = Math.max(8, Math.min(y, window.innerHeight - r.height - 8));
+    const top = above ? y - r.height - 6 : y;
+    const py = Math.max(8, Math.min(top, window.innerHeight - r.height - 8));
     menu.style.left = px + 'px';
     menu.style.top = py + 'px';
     menu.querySelectorAll('button').forEach((b) => {
@@ -842,6 +973,8 @@
   let menuCtx = null;
   let menuTree = null;
   function onMenuAct(act) {
+    if (act.indexOf('rate:') === 0) { setRate(parseFloat(act.slice(5))); return; }
+    if (act.indexOf('arate:') === 0) { setRate(parseFloat(act.slice(6))); return; }
     if (act === 'play') { if (menuCtx) activateCard(menuCtx); return; }
     if (act === 'topen') { if (menuTree) openDir(menuTree.dataset.path); return; }
     if (act === 'tdel') {
@@ -1021,7 +1154,7 @@
     hintTimer: 0,
     ghostDir: 0, ghostTarget: -1, animating: false,
     settleToken: 0, doneTimer: 0,
-    wasStage: false, videoWasPlaying: false,
+    wasStage: false, videoWasPlaying: false, prevStage: '', audioWasPlaying: false,
     fs: false,
   };
   const lbStage = $('#lbStage');
@@ -1089,8 +1222,11 @@
     LB.items = items.slice();
     LB.wasStage = document.body.classList.contains('is-playing')
       && !document.body.classList.contains('img-open');
-    LB.videoWasPlaying = !!(S.current && V && !V.paused);
+    LB.prevStage = LB.prevStage || (LB.wasStage ? stageMode() : '');
+    LB.videoWasPlaying = !!(LB.prevStage === 'video' && S.current && V && !V.paused);
+    LB.audioWasPlaying = !!(LB.prevStage === 'audio' && AU.on && !A.paused);
     if (LB.videoWasPlaying) V.pause();
+    if (LB.audioWasPlaying) A.pause();
     LB.on = true;
     document.body.classList.add('lb-open', 'is-playing', 'img-open');
     $('#app').classList.add('is-playing');
@@ -1119,8 +1255,10 @@
     if (!LB.on) return;
     if (LB.fs) exitImageFullscreen();
     const closeStage = !!opt.closeStage;
-    const backToVideo = !closeStage && LB.wasStage && !!S.current;
+    const mode = closeStage ? '' : (LB.prevStage || '');
+    const backToVideo = mode === 'video' && !!S.current;
     const resume = LB.videoWasPlaying;
+    const resumeAudio = LB.audioWasPlaying;
     LB.on = false;
     document.body.classList.remove('lb-open', 'img-open');
     lbRoot.classList.remove('on');
@@ -1130,11 +1268,20 @@
     LB.mode = '';
     lbCancelSettle();
     lbHideGhost();
-    if (backToVideo) {
-      S.activePath = S.current.path;
+    const backPath = mode === 'audio' ? (AU.path || '') : (mode === 'model' ? (M3.path || '') : (backToVideo ? S.current.path : ''));
+    if (mode) {
+      // 回到打开图片之前那个窗口：视频 / 音频 / 3D
+      S.activePath = backPath;
       markCurrent(S.activePath);
-      setMediaUrl(S.current.path, dirForMedia(S.current.path));
-      if (resume) V.play().catch(() => { });
+      if (backPath) setMediaUrl(backPath, dirForMedia(backPath));
+      if (backToVideo) {
+        if (resume) V.play().catch(() => { });
+      } else if (mode === 'audio') {
+        if (resumeAudio) A.play().catch(() => { });
+      }
+      document.body.classList.add('is-playing');
+      $('#app').classList.add('is-playing');
+      $('#stageEmpty').classList.add('hidden');
     } else {
       document.body.classList.remove('is-playing');
       $('#app').classList.remove('is-playing');
@@ -1146,6 +1293,8 @@
     }
     LB.wasStage = false;
     LB.videoWasPlaying = false;
+    LB.prevStage = '';
+    LB.audioWasPlaying = false;
     setTimeout(() => {
       if (!LB.on) {
         lbImg.removeAttribute('src');
@@ -1156,9 +1305,11 @@
 
   function closeImagePanel() {
     if (!LB.on) return;
-    const hadVideo = !!S.current;
+    const mode = LB.prevStage || (S.current ? 'video' : '');
     closeLightbox({ closeStage: true });
-    if (hadVideo) closePlayer();       // 图片是从视频上打开的，也把右侧窗口一起关掉
+    if (mode === 'audio') closeAudio();          // 图片是从音频窗口上打开的，也把右侧窗口一起关掉
+    else if (mode === 'model') closeModel();
+    else if (mode === 'video' && S.current) closePlayer();
   }
 
   function lbHideGhost() {
@@ -1673,7 +1824,7 @@
     $$('#mFilter button').forEach((b) => b.classList.toggle('on', b.dataset.f === S.filter));
   }
   function setFilter(f) {
-    if (f !== 'all' && f !== 'vid' && f !== 'img') f = 'all';
+    if (['all', 'vid', 'img', 'aud', '3d'].indexOf(f) < 0) f = 'all';
     if (S.filter === f) return;
     S.filter = f;
     paintFilter();
@@ -1752,7 +1903,7 @@
         row.dataset.path = f.path;
         row.dataset.depth = depth;
         row.dataset.kind = 'dir';
-        const total = (f.count || 0) + (f.imgCount || 0);
+        const total = (f.count || 0) + (f.imgCount || 0) + (f.audioCount || 0) + (f.modelCount || 0);
         row.dataset.count = String(total);
         row.innerHTML = `<span class="chev ${f.subs ? '' : 'empty'}">${icon('chev')}</span>
           <span class="tico">${icon('folder')}</span>
@@ -2021,6 +2172,8 @@
       const bits = [];
       if (x.videos) bits.push(x.videos + ' 视频');
       if (x.images) bits.push(x.images + ' 图片');
+      if (x.audios) bits.push(x.audios + ' 音频');
+      if (x.models) bits.push(x.models + ' 3D');
       return `<button class="pick-item" data-p="${esc(x.path)}">
       ${icon(d.drives ? 'hdd' : 'folder')}
       <span class="pi-name">${esc(x.name)}</span>
@@ -2231,8 +2384,17 @@
   }
 
   async function playPath(path, opt = {}) {
+    if (AU.on) closeAudio();
+    if (M3.on) closeModel();
+    if (LB.on) closeLightbox({ closeStage: true });
     probeFile(path).catch(() => { });            // 预热探测，和取目录并行，省掉开播前的那一下等待
     const parent = path.split('/').slice(0, -1).join('/');
+    // 播放时把中间列表定位到视频所在目录并选中该文件——否则从“继续观看”/搜索结果
+    // 播放时，列表还停在首页，激活项找不到，看起来像“定位只在一部分场景有效”。
+    // 当前已经在该目录时不重复打开，避免重置滚动；boot 带 p 参数时 S.dir 已是 parent，也不重复。
+    if (!opt.noLocate && S.dir !== parent) {
+      await openDir(parent, { push: false, keep: true });
+    }
     let items = [];
     try {
       const d = await api('/api/flat?path=' + enc(parent));
@@ -2282,6 +2444,9 @@
     // v=fsp：带上版本号，绕开浏览器里旧的分片缓存（服务端已改成头部索引）
     const mq = plan.mode ? '&m=' + plan.mode : '';
     V.src = '/stream?path=' + enc(item.path) + '&v=fsp' + mq;
+    // 换 src / load() 会把 playbackRate 重置成 1，这里按用户选的倍速压回去
+    V.defaultPlaybackRate = S.rate;
+    V.playbackRate = S.rate;
     V.load();
 
     // 背景
@@ -2300,6 +2465,7 @@
       // 连续快速切视频时，旧源的 metadata 可能晚到；它不能给新视频设置进度。
       if (!S.current || S.current.path !== item.path) return;
       S.mediaPath = item.path;           // 从现在开始，进度只记到这个文件
+      V.playbackRate = S.rate;           // 有的浏览器 load() 之后才重置速率，再兜一次
       if (pr && pr.t > 6 && pr.t < pr.d - 12) {
         V.currentTime = pr.t;
         resumed = true;
@@ -2329,7 +2495,7 @@
     updateMediaSession(item);
 
     setMediaUrl(item.path, dirForMedia(item.path));
-    showUI(true);          // 打开就常显底部按钮，触屏上不再自动隐藏
+    showUI(true);          // 刚打开先常显，play 事件接管后开始 5 秒隐藏计时
     try {
       await V.play();
       wantWake();
@@ -2486,6 +2652,435 @@
     });
   }
 
+  /* ================= 音频播放器 ================= */
+  const A = $('#aud');
+  const AU = { on: false, path: '', playlist: [], idx: -1, saveAt: 0 };
+
+  /* 当前右侧窗口类型：video / audio / model / 空 */
+  function stageMode() {
+    if (AU.on) return 'audio';
+    if (M3.on) return 'model';
+    if (S.current && document.body.classList.contains('is-playing')) return 'video';
+    return '';
+  }
+  function activeMediaPath() {
+    if (AU.on) return AU.path;
+    if (M3.on) return M3.path;
+    return (S.current && S.current.path) || '';
+  }
+
+  /* 路径只到挂载根（@id）时用挂载名当文件夹名，否则取最后一段 */
+  function folderLabel(p) {
+    if (!p) return (S.cfg && S.cfg.rootName) || '';
+    if (/^@[^/]+$/.test(p)) {
+      const m = ((S.cfg && S.cfg.mounts) || []).find((x) => '@' + x.id === p);
+      return m ? m.name : p;
+    }
+    return baseName(p);
+  }
+
+  function rateText(r) {
+    return (Number.isInteger(r) ? r.toFixed(1) : String(r)) + 'x';
+  }
+
+  function playAudio(path, opt = {}) {
+    return playAudioAsync(path, opt);
+  }
+
+  async function playAudioAsync(path, opt = {}) {
+    if (M3.on) closeModel();
+    if (S.current) closePlayer();
+    if (LB.on) closeLightbox({ closeStage: true });
+    const parent = path.split('/').slice(0, -1).join('/');
+    if (!opt.noLocate && S.dir !== parent) await openDir(parent, { push: false, keep: true });
+    let items = [];
+    try {
+      const d = await api('/api/flatmedia?path=' + enc(parent) + '&kind=aud');
+      items = d.items || [];
+    } catch (e) { items = []; }
+    if (!items.some((i) => i.path === path)) {
+      items.unshift({ path, name: baseName(path), folder: baseName(parent), sizeText: '', ext: '.mp3' });
+    }
+    AU.playlist = items;
+    AU.on = true;
+    document.body.classList.add('is-playing', 'is-audio');
+    $('#app').classList.add('is-playing');
+    $('#stageEmpty').classList.add('hidden');
+    $('#ap').hidden = false;
+    setPanel(true);
+    const i = items.findIndex((x) => x.path === path);
+    await loadAudio(i < 0 ? 0 : i, opt);
+  }
+
+  async function loadAudio(i, opt = {}) {
+    if (!AU.playlist.length) return;
+    i = Math.max(0, Math.min(AU.playlist.length - 1, i));
+    saveAudioProgress(true);
+    const it = AU.playlist[i];
+    const parent = it.path.split('/').slice(0, -1).join('');
+    AU.idx = i;
+    AU.path = it.path;
+    S.mediaPath = it.path;
+    S.activePath = it.path;
+    const folder = folderLabel(parent) || S.cfg.rootName;
+    $('#apFolder').textContent = folder;
+    $('#apCount').textContent = `${i + 1} / ${AU.playlist.length}`;
+    $('#apName').textContent = stem(it.name || baseName(it.path));
+    $('#apSub').textContent = [folder, it.sizeText || ''].filter(Boolean).join(' · ');
+    $('#apCur').textContent = '00:00';
+    $('#apDur').textContent = '00:00';
+    $('#apFill').style.width = '0%';
+    $('#apKnob').style.left = '0%';
+    $('#apRate').textContent = rateText(S.rate);
+    A.src = '/stream?path=' + enc(it.path);
+    A.defaultPlaybackRate = S.rate;
+    A.playbackRate = S.rate;
+    A.volume = S.vol;
+    A.muted = S.vol === 0;
+    $('#apVol').value = S.vol;
+    paintAudioMute();
+    renderAudioList();
+    markCurrent(it.path);
+    setMediaUrl(it.path, dirForMedia(it.path));
+    try { await A.play(); } catch (e) { /* 浏览器可能拦截自动播放，用户点一下播放键即可 */ }
+    setAudioPlayIcon(!A.paused);
+  }
+
+  function renderAudioList() {
+    const box = $('#apList');
+    box.innerHTML = AU.playlist.map((it, i) => {
+      const cur = i === AU.idx;
+      return `<button class="ap-item ${cur ? 'cur' : ''}" data-i="${i}" title="${esc(it.name)}">
+        <span class="ap-num">${cur ? '<svg viewBox="0 0 24 24"><use href="#i-audio"/></svg>' : (i + 1)}</span>
+        <span class="ap-iname">${esc(stem(it.name || baseName(it.path)))}</span>
+        <span class="ap-isz">${esc(it.sizeText || '')}</span>
+      </button>`;
+    }).join('');
+    box.querySelectorAll('.ap-item').forEach((b) => {
+      b.onclick = () => loadAudio(+b.dataset.i);
+    });
+    const cur = box.querySelector('.ap-item.cur');
+    if (cur) cur.scrollIntoView({ block: 'nearest' });
+  }
+
+  function setAudioPlayIcon(playing) {
+    const use = $('#apPlay').querySelector('use');
+    if (use) use.setAttribute('href', playing ? '#i-pause' : '#i-play');
+    $('#apDisc').classList.toggle('spin', playing);
+    $('#apBars').classList.toggle('on', playing);
+  }
+
+  function paintAudioTime() {
+    const d = isFinite(A.duration) ? A.duration : 0;
+    const t = A.currentTime || 0;
+    if (!apDragging) {
+      const pct = d ? Math.min(100, (t / d) * 100) : 0;
+      $('#apFill').style.width = pct + '%';
+      $('#apKnob').style.left = pct + '%';
+    }
+    $('#apCur').textContent = fmt(t);
+    $('#apDur').textContent = d ? fmt(d) : '00:00';
+  }
+
+  function saveAudioProgress(force, done) {
+    const path = AU.path;
+    if (!path || !AU.on || !isFinite(A.duration) || A.duration <= 0) return;
+    let t = A.currentTime || 0;
+    const d = A.duration;
+    if (done) t = d;
+    if (t < 0.5 && !done) return;
+    S.progress[path] = { t, d, at: Date.now() / 1000 };
+    const body = JSON.stringify({ path, t, d, done: !!done });
+    try {
+      if (force && navigator.sendBeacon) {
+        navigator.sendBeacon('/api/progress', new Blob([body], { type: 'application/json' }));
+      } else {
+        fetch('/api/progress', { method: 'POST', body, keepalive: true });
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function closeAudio() {
+    if (!AU.on) return;
+    saveAudioProgress(true);
+    A.pause();
+    A.removeAttribute('src');
+    try { A.load(); } catch (e) { /* ignore */ }
+    AU.on = false;
+    AU.path = '';
+    AU.playlist = [];
+    AU.idx = -1;
+    S.mediaPath = '';
+    S.activePath = '';
+    $('#ap').hidden = true;
+    document.body.classList.remove('is-playing', 'is-audio');
+    $('#app').classList.remove('is-playing');
+    $('#stageEmpty').classList.remove('hidden');
+    markCurrent('');
+    setPanel(true);
+    setMediaUrl('', S.dir);
+    if (S.list) { renderGrid(S.list); renderHome(S.list); }
+  }
+
+  A.addEventListener('loadedmetadata', () => {
+    if (!AU.on || !AU.path) return;
+    const pr = getProg(AU.path);
+    if (pr && isFinite(A.duration) && pr.t > 5 && pr.t < A.duration - 3) {
+      A.currentTime = pr.t;
+      toast(`已从 ${fmt(pr.t)} 继续播放`);
+    }
+    paintAudioTime();
+  });
+  A.addEventListener('timeupdate', () => {
+    paintAudioTime();
+    if (Date.now() - AU.saveAt > 5000) { AU.saveAt = Date.now(); saveAudioProgress(false); }
+  });
+  A.addEventListener('play', () => { setAudioPlayIcon(true); });
+  A.addEventListener('pause', () => { setAudioPlayIcon(false); saveAudioProgress(true); });
+  A.addEventListener('ended', () => {
+    saveAudioProgress(true, true);
+    if (AU.idx < AU.playlist.length - 1) loadAudio(AU.idx + 1);
+    else { setAudioPlayIcon(false); toast('这个文件夹的音频播完了'); }
+  });
+  A.addEventListener('error', () => {
+    if (!AU.on || !A.getAttribute('src')) return;
+    toast('这个音频播放不了（格式可能不被浏览器支持）', 3200);
+    setAudioPlayIcon(false);
+  });
+
+  function paintAudioMute() {
+    $('#apMute').querySelector('use').setAttribute('href', A.muted ? '#i-mute' : '#i-volume');
+  }
+  function setAudioVol(v) {
+    v = Math.max(0, Math.min(1, v));
+    S.vol = v; A.volume = v; A.muted = v === 0; V.volume = v; V.muted = v === 0;
+    $('#apVol').value = v; $('#pVol').value = v;
+    paintAudioMute();
+    try { localStorage.setItem('vong.vol', String(v)); } catch (e) { /* ignore */ }
+  }
+
+  $('#apPlay').onclick = () => {
+    if (!AU.on) return;
+    if (A.paused) A.play().catch(() => { });
+    else A.pause();
+  };
+  $('#apPrev').onclick = () => {
+    if (AU.idx > 0) loadAudio(AU.idx - 1); else toast('已经是第一首了', 1200);
+  };
+  $('#apNext').onclick = () => {
+    if (AU.idx < AU.playlist.length - 1) loadAudio(AU.idx + 1); else toast('已经是最后一首了', 1200);
+  };
+  $('#apRate').onclick = (e) => {
+    e.stopPropagation();
+    const r = e.currentTarget.getBoundingClientRect();
+    openMenu(r.left + r.width / 2 - 79, r.top, RATES.map((v) => ({
+      act: 'arate:' + v, label: v + 'x', on: v === S.rate,
+    })), true);
+  };
+  $('#apMute').onclick = () => { A.muted = !A.muted; paintAudioMute(); };
+  $('#apVol').addEventListener('input', (e) => setAudioVol(+e.target.value));
+  $('#apClose').onclick = () => closeAudio();
+
+  const apSeek = $('#apSeek');
+  let apDragging = false;
+  const apRatio = (x) => {
+    const r = apSeek.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (x - r.left) / (r.width || 1)));
+  };
+  function apPaintSeek(ratio) {
+    $('#apFill').style.width = (ratio * 100) + '%';
+    $('#apKnob').style.left = (ratio * 100) + '%';
+    const d = isFinite(A.duration) ? A.duration : 0;
+    $('#apCur').textContent = fmt(ratio * d);
+  }
+  apSeek.addEventListener('pointerdown', (e) => {
+    if (!isFinite(A.duration) || !A.duration) return;
+    apDragging = true;
+    apSeek.classList.add('drag');
+    try { apSeek.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    apPaintSeek(apRatio(e.clientX));
+    e.preventDefault();
+  });
+  apSeek.addEventListener('pointermove', (e) => { if (apDragging) apPaintSeek(apRatio(e.clientX)); });
+  apSeek.addEventListener('pointerup', (e) => {
+    if (!apDragging) return;
+    apDragging = false;
+    apSeek.classList.remove('drag');
+    const d = isFinite(A.duration) ? A.duration : 0;
+    if (d) { A.currentTime = apRatio(e.clientX) * d; saveAudioProgress(false); paintAudioTime(); }
+  });
+  apSeek.addEventListener('pointercancel', () => {
+    apDragging = false;
+    apSeek.classList.remove('drag');
+    paintAudioTime();
+  });
+
+  /* ================= 3D 模型查看器 ================= */
+  const M3 = { on: false, path: '', handle: null, mod: null, loadToken: 0, wire: false, auto: true, grid: true, speed: 1 };
+
+  function m3SetErr(msg) {
+    const el = $('#m3dErr');
+    if (!msg) { el.hidden = true; el.textContent = ''; return; }
+    el.hidden = false;
+    el.textContent = msg;
+  }
+  function paintM3Buttons() {
+    $('#m3dAuto').classList.toggle('on', M3.auto);
+    $('#m3dWire').classList.toggle('on', M3.wire);
+    $('#m3dGrid').classList.toggle('on', M3.grid);
+  }
+  function hideM3AnimUI() {
+    $('#m3dAnim').hidden = true;
+    $('#m3dSpeed').hidden = true;
+    $('#m3dClip').hidden = true;
+    $('#m3dClip').innerHTML = '';
+    $('#m3dSpeed').textContent = '1x';
+  }
+
+  async function openModel(path, opt = {}) {
+    if (AU.on) closeAudio();
+    if (S.current) closePlayer();
+    if (LB.on) closeLightbox({ closeStage: true });
+    const parent = path.split('/').slice(0, -1).join('/');
+    if (!opt.noLocate && S.dir !== parent) await openDir(parent, { push: false, keep: true });
+    const token = ++M3.loadToken;
+    M3.on = true;
+    M3.path = path;
+    S.activePath = path;
+    S.mediaPath = '';
+    document.body.classList.add('is-playing', 'is-3d');
+    $('#app').classList.add('is-playing');
+    $('#stageEmpty').classList.add('hidden');
+    $('#m3d').hidden = false;
+    setPanel(true);
+    if (M3.handle) { try { M3.handle.dispose(); } catch (e) { /* ignore */ } M3.handle = null; }
+    const nm = baseName(path);
+    const ext = (nm.split('.').pop() || '').toLowerCase();
+    const item = (S.list && (S.list.models || []).find((x) => x.path === path)) || null;
+    $('#m3dName').textContent = stem(nm);
+    $('#m3dSub').textContent = [ext.toUpperCase(), item && item.sizeText ? item.sizeText : '',
+      folderLabel(parent) || S.cfg.rootName].filter(Boolean).join(' · ');
+    $('#m3dStat').textContent = '';
+    $('#m3dLoad').classList.add('on');
+    $('#m3dLoadTxt').textContent = '正在加载模型…';
+    m3SetErr('');
+    M3.wire = false; M3.auto = true; M3.grid = true; M3.speed = 1;
+    paintM3Buttons();
+    hideM3AnimUI();
+    markCurrent(path);
+    setMediaUrl(path, dirForMedia(path));
+    try {
+      if (!M3.mod) M3.mod = await import('/static/viewer3d.js');
+      if (token !== M3.loadToken || !M3.on) return;
+      const h = await M3.mod.open({
+        container: $('#m3dCanvas'),
+        url: '/stream?path=' + enc(path),
+        ext,
+        onProgress: (p) => {
+          if (token !== M3.loadToken) return;
+          $('#m3dLoadTxt').textContent = (p > 0 && p < 1)
+            ? '正在加载模型… ' + Math.round(p * 100) + '%'
+            : '正在解析模型…';
+        },
+        onMeta: (meta) => {
+          if (token !== M3.loadToken) return;
+          const bits = [];
+          if (meta.tris) bits.push(Math.round(meta.tris).toLocaleString() + ' 三角面');
+          if (meta.verts) bits.push(Math.round(meta.verts).toLocaleString() + ' 顶点');
+          if (meta.skeleton) bits.push('仅骨骼（无网格）');
+          if (meta.anims && meta.anims.length) bits.push(meta.anims.length + ' 段动画');
+          $('#m3dStat').textContent = bits.join(' · ');
+          if (meta.anims && meta.anims.length) {
+            const sel = $('#m3dClip');
+            sel.hidden = false;
+            sel.innerHTML = meta.anims.map((n, i) => `<option value="${i}">${esc(n)}</option>`).join('');
+            $('#m3dAnim').hidden = false;
+            $('#m3dAnim').textContent = '暂停动画';
+            $('#m3dAnim').classList.add('on');
+            $('#m3dSpeed').hidden = false;
+            $('#m3dSpeed').textContent = '1x';
+          }
+        },
+      });
+      if (token !== M3.loadToken || !M3.on) { try { h.dispose(); } catch (e) { /* ignore */ } return; }
+      M3.handle = h;
+      h.setAutoRotate(M3.auto);
+      h.setWireframe(M3.wire);
+      h.setGrid(M3.grid);
+      h.setAnimSpeed(M3.speed);
+      $('#m3dLoad').classList.remove('on');
+    } catch (e) {
+      if (token !== M3.loadToken) return;
+      $('#m3dLoad').classList.remove('on');
+      const msg = (e && e.message) ? e.message : '模型加载失败';
+      m3SetErr(msg + '（支持 FBX / GLB / GLTF / OBJ / STL / PLY）');
+    }
+  }
+
+  function closeModel() {
+    if (!M3.on) return;
+    M3.loadToken++;
+    M3.on = false;
+    if (M3.handle) { try { M3.handle.dispose(); } catch (e) { /* ignore */ } M3.handle = null; }
+    M3.path = '';
+    $('#m3d').hidden = true;
+    $('#m3dLoad').classList.remove('on');
+    hideM3AnimUI();
+    $('#m3dAnim').classList.remove('on');
+    document.body.classList.remove('is-playing', 'is-3d');
+    $('#app').classList.remove('is-playing');
+    $('#stageEmpty').classList.remove('hidden');
+    S.activePath = '';
+    markCurrent('');
+    setPanel(true);
+    setMediaUrl('', S.dir);
+    if (S.list) { renderGrid(S.list); renderHome(S.list); }
+  }
+
+  $('#m3dClose').onclick = () => closeModel();
+  $('#m3dReset').onclick = () => { if (M3.handle) M3.handle.resetView(); };
+  $('#m3dAuto').onclick = () => {
+    M3.auto = !M3.auto;
+    if (M3.handle) M3.handle.setAutoRotate(M3.auto);
+    paintM3Buttons();
+  };
+  $('#m3dWire').onclick = () => {
+    M3.wire = !M3.wire;
+    if (M3.handle) M3.handle.setWireframe(M3.wire);
+    paintM3Buttons();
+  };
+  $('#m3dGrid').onclick = () => {
+    M3.grid = !M3.grid;
+    if (M3.handle) M3.handle.setGrid(M3.grid);
+    paintM3Buttons();
+  };
+  $('#m3dAnim').onclick = () => {
+    if (!M3.handle) return;
+    const playing = M3.handle.toggleAnim();
+    $('#m3dAnim').textContent = playing ? '暂停动画' : '播放动画';
+    $('#m3dAnim').classList.toggle('on', playing);
+  };
+  $('#m3dClip').onchange = (e) => {
+    if (!M3.handle) return;
+    const playing = M3.handle.setClip(+e.target.value);
+    $('#m3dAnim').textContent = playing ? '暂停动画' : '播放动画';
+    $('#m3dAnim').classList.toggle('on', playing);
+  };
+  $('#m3dSpeed').onclick = () => {
+    const steps = [0.25, 0.5, 1, 1.5, 2];
+    M3.speed = steps[(steps.indexOf(M3.speed) + 1) % steps.length];
+    if (M3.handle) M3.handle.setAnimSpeed(M3.speed);
+    $('#m3dSpeed').textContent = M3.speed + 'x';
+  };
+
+  /* 关掉当前打开的任意右侧窗口（视频 / 音频 / 3D / 图片） */
+  function closeAllStages() {
+    if (LB.on) closeLightbox({ closeStage: true });
+    if (M3.on) closeModel();
+    if (AU.on) closeAudio();
+    if (S.current) closePlayer();
+  }
+
   function closePlayer() {
     saveProgress(true);
     S.mediaPath = '';
@@ -2510,6 +3105,24 @@
     releaseWake();
     // 刷新列表上的进度
     if (S.list) { renderGrid(S.list); renderHome(S.list); }
+  }
+
+  /* 当前文件夹的剧集播完了：找同级下一个有视频的文件夹接着播。
+     服务端会跳过空的 / 只有图片的文件夹，一直往后找到有视频的为止。 */
+  async function playAcrossFolders(curPath) {
+    const token = ++playGen;          // 等待接口期间用户若手动切源，这次跳转作废
+    let next = null;
+    try {
+      const d = await api('/api/next-folder-video?path=' + enc(curPath));
+      next = d.item;
+    } catch (e) { /* 接口失败就停住 */ }
+    if (token !== playGen || !next || !S.current || S.current.path !== curPath) return false;
+    const parent = next.path.split('/').slice(0, -1).join('/');
+    // 先开播，再在后台把中间列表 / 面包屑 / 左栏树同步到新文件夹，避免等待统计时卡一下
+    if (S.dir !== parent) openDir(parent, { push: false });
+    await playPath(next.path);
+    toast('接着播下一部：' + (next.folder || baseName(parent)), 2400);
+    return true;
   }
 
   /* --- 播放器事件 --- */
@@ -2539,7 +3152,16 @@
   V.addEventListener('canplay', () => $('#pLoader').classList.remove('on'));
   V.addEventListener('ended', () => {
     saveProgress(true);
-    if (S.autoplay && nextEp(true)) return;
+    if (S.autoplay) {
+      if (nextEp(true)) return;                 // 本文件夹还有下一集
+      const cur = S.current && S.current.path;
+      if (cur && !switching) {
+        playAcrossFolders(cur).then((ok) => {
+          if (!ok) player.classList.add('paused');
+        });
+        return;
+      }
+    }
     player.classList.add('paused');
   });
   V.addEventListener('error', () => {
@@ -2777,19 +3399,46 @@
     };
   }
 
-  $('#pRate').onclick = () => {
-    const list = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
-    const i = list.indexOf(S.rate);
-    setRate(list[(i + 1) % list.length]);
-    toast('倍速 ' + S.rate + 'x');
+  /* 点倍速按钮：向上弹出菜单直接选，不用一圈圈点着循环 */
+  const rateBtn = $('#pRate');
+  rateBtn.onclick = (e) => {
+    e.stopPropagation();
+    const r = rateBtn.getBoundingClientRect();
+    menuCtx = null; menuTree = null;
+    openMenu(r.left + r.width / 2 - 79, r.top, RATES.map((v) => ({
+      act: 'rate:' + v,
+      label: v === 1 ? '正常 1x' : v + 'x',
+      on: v === S.rate,
+    })), true);
   };
   function setRate(r) {
     S.rate = r;
     V.playbackRate = r;
-    $('#pRate').textContent = r.toFixed(1).replace('.0', '') + 'x';
+    V.defaultPlaybackRate = r;   // 换源后浏览器按这个值初始化，倍速才不会掉回 1x
+    rateBtn.textContent = (Number.isInteger(r) ? r.toFixed(1) : String(r)) + 'x';
+    if (typeof A !== 'undefined' && A) {
+      A.playbackRate = r;
+      A.defaultPlaybackRate = r;
+      const arb = $('#apRate');
+      if (arb) arb.textContent = (Number.isInteger(r) ? r.toFixed(1) : String(r)) + 'x';
+    }
+    try { localStorage.setItem('vong.rate', String(r)); } catch (err) { /* ignore */ }
   }
+  setRate(S.rate);
 
-  $('#pMute').onclick = toggleMute;
+  /* 点声音图标：弹出竖向音量条（不再左右撑开挤歪按钮） */
+  const volBox = $('#pMute').closest('.vol');
+  $('#pMute').onclick = (e) => {
+    e.stopPropagation();
+    const open = volBox.classList.toggle('open');
+    if (open) { $('#pVol').value = S.vol; }
+  };
+  // 点播放器其它地方 / 别的按钮时收起音量条
+  document.addEventListener('click', (e) => {
+    if (volBox && volBox.classList.contains('open') && !volBox.contains(e.target)) {
+      volBox.classList.remove('open');
+    }
+  });
   function toggleMute() {
     V.muted = !V.muted;
     $('#pMute').querySelector('use').setAttribute('href', V.muted ? '#i-mute' : '#i-volume');
@@ -2859,19 +3508,14 @@
       return;
     }
     if (drawer.classList.contains('open')) closeDrawer();   // 进全屏先收起选集面板
+    // iPadOS 支持 documentElement 的整页全屏：会隐藏地址栏、但网页 UI 全部保留，
+    // 不会冒出系统播放器的「✕ / 画中画」控件。触屏也优先走这条路，失败再退伪全屏。
+    // 关键：绝不调 V.webkitEnterFullscreen()（系统播放器全屏）——那才会出现挡标题的系统控件。
     const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
 
     function fallbackNative() {
-      const vfs = V.webkitEnterFullscreen;
-      if (vfs) {
-        try {
-          vfs.call(V);
-          toast('系统播放器全屏里网页手势用不了，按返回键回到页面就能上下滑', 3200);
-          return;
-        } catch (e) { /* 继续 */ }
-      }
       setPseudoFs(true);
-      toast('这个浏览器不支持真全屏，已铺满显示（手势照常可用）', 2800);
+      toast('已铺满显示（手势照常可用）', 2200);
     }
 
     if (!req) { fallbackNative(); return; }
@@ -2976,15 +3620,14 @@
   window.addEventListener('resize', updateRotBtn);
   window.addEventListener('orientationchange', () => setTimeout(updateRotBtn, 300));
 
-  /* --- UI 自动隐藏 --- */
+  /* --- UI 自动隐藏：播放 5 秒后收起上下两排控件，动一下 / 碰一下屏幕再出来 --- */
   function showUI(sticky) {
     player.classList.remove('hide-ui');
     clearTimeout(S.hideTimer);
-    // 触屏设备一律不自动隐藏，按钮常驻（打开视频不用先划一下）；
-    // 但「横屏铺满（旋转态）」是沉浸观看，允许自动隐藏，点一下画面再唤出
-    const land = document.body.classList.contains('land');
-    if (!sticky && !V.paused && (!TOUCH_UI || land)) {
-      S.hideTimer = setTimeout(() => player.classList.add('hide-ui'), 3000);
+    // 暂停、报错、抽屉打开等场景传 sticky=true，控件保持常驻；
+    // 触屏也一样会在播放 5 秒后收起，点一下画面即可唤出（见 pointerup）
+    if (!sticky && !V.paused) {
+      S.hideTimer = setTimeout(() => player.classList.add('hide-ui'), 5000);
     }
   }
   player.addEventListener('pointermove', (e) => {
@@ -3258,9 +3901,9 @@
     }
     lastTap = now;
     tapTimer = setTimeout(() => {
-      // 旋转铺满且控制栏已隐藏时，点一下先把按钮唤出来，不打断播放
-      if (document.body.classList.contains('land') && player.classList.contains('hide-ui')) {
-        showUI(true);
+      // 控制栏已隐藏时，点一下先唤出按钮，不打断播放；5 秒后又会收起
+      if (player.classList.contains('hide-ui')) {
+        showUI();
         lastTap = 0;
         return;
       }
@@ -3340,6 +3983,21 @@
     document.addEventListener('keydown', (e) => {
       const t = e.target;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      // 音频播放器快捷键（空格播放/暂停、左右 10 秒、上下音量、PgUp/PgDn 切歌、Esc 关闭）
+      if (AU.on) {
+        const k = e.key;
+        if (k === ' ' || k === 'k') {
+          e.preventDefault();
+          if (A.paused) A.play().catch(() => { }); else A.pause();
+        } else if (k === 'ArrowLeft') { e.preventDefault(); A.currentTime = Math.max(0, A.currentTime - 10); }
+        else if (k === 'ArrowRight') { e.preventDefault(); A.currentTime = Math.min(isFinite(A.duration) ? A.duration : 0, A.currentTime + 10); }
+        else if (k === 'ArrowUp') { e.preventDefault(); setAudioVol(S.vol + 0.1); toast('音量 ' + Math.round(S.vol * 100) + '%', 1200); }
+        else if (k === 'ArrowDown') { e.preventDefault(); setAudioVol(S.vol - 0.1); toast('音量 ' + Math.round(S.vol * 100) + '%', 1200); }
+        else if (k === 'PageUp') { e.preventDefault(); if (AU.idx > 0) loadAudio(AU.idx - 1); }
+        else if (k === 'PageDown') { e.preventDefault(); if (AU.idx < AU.playlist.length - 1) loadAudio(AU.idx + 1); }
+        else if (k === 'Escape') { if ($('#drawer').classList.contains('open')) closeDrawer(); else closeAudio(); }
+        return;
+      }
       if (!S.current) return;
       const k = e.key;
       if (k === ' ' || k === 'k') { e.preventDefault(); playPause(); showUI(); }
@@ -3367,19 +4025,19 @@
       toast('音量 ' + Math.round(v * 100) + '%', 1200);
     }
 
-    window.addEventListener('beforeunload', () => saveProgress(true));
+    window.addEventListener('beforeunload', () => { saveProgress(true); saveAudioProgress(true); });
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) saveProgress(true);
+      if (document.hidden) { saveProgress(true); saveAudioProgress(true); }
       else if (!V.paused) wantWake();
     });
     window.addEventListener('popstate', (e) => {
       const st = (e.state || {});
       if (st.v) {
         const path = st.v;
-        if (path !== (S.current && S.current.path)) playPath(path, { push: false });
+        if (path !== activeMediaPath()) openMediaByPath(path, { push: false });
         return;
       }
-      if (S.current && document.body.classList.contains('is-playing')) closePlayer();
+      if (document.body.classList.contains('is-playing')) closeAllStages();
       openDir(st.p || '', { push: false });
     });
 

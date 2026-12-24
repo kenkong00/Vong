@@ -7,6 +7,8 @@
   · HTTP Range 流式播放（拖动进度条不需要整段下载）
   · 播放进度服务端持久化（电脑 / 手机共用同一份进度）
   · 侧挂字幕（同名 .srt / .vtt）自动转 WebVTT
+  · 音频（mp3 / flac / wav / m4a …）识别与流式播放
+  · 3D 模型（fbx / glb / gltf / obj / stl / ply）识别，前端 three.js 查看器预览
   · 二维码 / 局域网地址，手机扫码即看
 
 启动：python server.py [--port 8899] [--root 目录] [--open]
@@ -49,6 +51,12 @@ VIDEO_EXTS = (".mp4", ".m4v", ".mov", ".webm", ".ogv", ".mkv", ".avi",
 IMAGE_EXTS = (".jpg", ".jpeg", ".jfif", ".png", ".webp", ".gif", ".bmp",
               ".avif", ".svg", ".tif", ".tiff")
 
+AUDIO_EXTS = (".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".oga",
+              ".opus", ".wma", ".aiff", ".aif")
+
+# 能被前端 3D 查看器（three.js）打开的模型格式
+MODEL_EXTS = (".fbx", ".glb", ".gltf", ".obj", ".stl", ".ply")
+
 MIME = {
     ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime",
     ".webm": "video/webm", ".ogv": "video/ogg", ".mkv": "video/x-matroska",
@@ -62,6 +70,13 @@ MIME = {
     ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
     ".bmp": "image/bmp", ".avif": "image/avif", ".svg": "image/svg+xml",
     ".tif": "image/tiff", ".tiff": "image/tiff",
+    ".mp3": "audio/mpeg", ".wav": "audio/wav", ".flac": "audio/flac",
+    ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg",
+    ".oga": "audio/ogg", ".opus": "audio/ogg", ".wma": "audio/x-ms-wma",
+    ".aiff": "audio/aiff", ".aif": "audio/aiff",
+    ".fbx": "application/octet-stream", ".glb": "model/gltf-binary",
+    ".gltf": "model/gltf+json", ".obj": "text/plain; charset=utf-8",
+    ".stl": "model/stl", ".ply": "application/octet-stream",
 }
 
 SKIP_DIRS = {".vong", "node_modules", "System Volume Information",
@@ -71,7 +86,7 @@ CHUNK = 256 * 1024
 COUNT_TTL = 25.0
 
 _lock = threading.Lock()
-_count_cache: dict[str, tuple[float, tuple[int, int]]] = {}
+_count_cache: dict[str, tuple[float, tuple[int, int, int, int]]] = {}
 
 
 # ------------------------------------------------------------------ 封面缩略图
@@ -1234,11 +1249,23 @@ def is_image(name: str) -> bool:
     return os.path.splitext(name)[1].lower() in IMAGE_EXTS
 
 
+def is_audio(name: str) -> bool:
+    return os.path.splitext(name)[1].lower() in AUDIO_EXTS
+
+
+def is_model(name: str) -> bool:
+    return os.path.splitext(name)[1].lower() in MODEL_EXTS
+
+
 def media_kind(name: str) -> str:
     if is_video(name):
         return "vid"
     if is_image(name):
         return "img"
+    if is_audio(name):
+        return "aud"
+    if is_model(name):
+        return "3d"
     return ""
 
 
@@ -1354,8 +1381,7 @@ def browse_dir(path: str) -> dict:
     if not os.path.isdir(p):
         raise FileNotFoundError("目录不存在")
     dirs: list[dict] = []
-    vcount = 0
-    icount = 0
+    vcount = icount = acount = mcount = 0
     try:
         with os.scandir(p) as it:
             for e in it:
@@ -1365,14 +1391,19 @@ def browse_dir(path: str) -> dict:
                                 "System Volume Information", "Recovery",
                                 "Config.Msi", "Windows", "Windows.old"):
                             continue
-                        dv, di = count_media_flat(e.path)
+                        dv, di, da, dm = count_media_flat(e.path)
                         dirs.append({"name": e.name, "path": e.path,
-                                     "videos": dv, "images": di})
+                                     "videos": dv, "images": di,
+                                     "audios": da, "models": dm})
                     elif e.is_file(follow_symlinks=False):
                         if is_video(e.name):
                             vcount += 1
                         elif is_image(e.name):
                             icount += 1
+                        elif is_audio(e.name):
+                            acount += 1
+                        elif is_model(e.name):
+                            mcount += 1
                 except OSError:
                     continue
     except OSError as exc:
@@ -1380,7 +1411,8 @@ def browse_dir(path: str) -> dict:
     dirs.sort(key=lambda d: natkey(d["name"]))
     parent = None if os.path.dirname(p) == p else os.path.dirname(p)
     return {"path": p, "parent": parent, "dirs": dirs, "drives": False,
-            "self": {"videos": vcount, "images": icount, "dirs": len(dirs)}}
+            "self": {"videos": vcount, "images": icount,
+                     "audios": acount, "models": mcount, "dirs": len(dirs)}}
 
 
 def count_direct_videos(path: str) -> int:
@@ -1399,14 +1431,14 @@ def count_direct_videos(path: str) -> int:
 
 
 # ------------------------------------------------------------------ 扫描
-def count_media(path: str) -> tuple[int, int]:
-    """目录下（含子目录）的视频数、图片数。一次遍历同时算两种。"""
+def count_media(path: str) -> tuple[int, int, int, int]:
+    """目录下（含子目录）的视频数、图片数、音频数、3D 模型数。一次遍历同时算这四种。"""
     now = time.time()
     with _lock:
         hit = _count_cache.get(path)
         if hit and now - hit[0] < COUNT_TTL:
             return hit[1]
-    nv = ni = 0
+    nv = ni = na = nm = 0
     try:
         for dirpath, dirnames, files in os.walk(path):
             dirnames[:] = [d for d in dirnames if not skip_dir(d)]
@@ -1415,13 +1447,17 @@ def count_media(path: str) -> tuple[int, int]:
                     nv += 1
                 elif is_image(f):
                     ni += 1
-            if nv + ni > 20000:
+                elif is_audio(f):
+                    na += 1
+                elif is_model(f):
+                    nm += 1
+            if nv + ni + na + nm > 20000:
                 break
     except Exception:  # noqa: BLE001
         pass
     with _lock:
-        _count_cache[path] = (now, (nv, ni))
-    return nv, ni
+        _count_cache[path] = (now, (nv, ni, na, nm))
+    return nv, ni, na, nm
 
 
 def count_videos(path: str) -> int:
@@ -1432,10 +1468,18 @@ def count_images(path: str) -> int:
     return count_media(path)[1]
 
 
-def count_media_flat(path: str) -> tuple[int, int]:
-    """只数当前这一层的视频/图片，给选择文件夹用。
+def count_audios(path: str) -> int:
+    return count_media(path)[2]
+
+
+def count_models(path: str) -> int:
+    return count_media(path)[3]
+
+
+def count_media_flat(path: str) -> tuple[int, int, int, int]:
+    """只数当前这一层的视频/图片/音频/3D 模型，给选择文件夹用。
     目录选择器如果对每个子目录都递归统计，遇到大目录会卡住几十秒。"""
-    nv = ni = 0
+    nv = ni = na = nm = 0
     try:
         with os.scandir(path) as it:
             for e in it:
@@ -1448,9 +1492,13 @@ def count_media_flat(path: str) -> tuple[int, int]:
                     nv += 1
                 elif is_image(e.name):
                     ni += 1
+                elif is_audio(e.name):
+                    na += 1
+                elif is_model(e.name):
+                    nm += 1
     except OSError:
         pass
-    return nv, ni
+    return nv, ni, na, nm
 
 
 def clear_cache():
@@ -1485,7 +1533,7 @@ def list_dir(rel: str) -> dict:
     abs_dir = ROOT.resolve(rel)
     if not os.path.isdir(abs_dir):
         raise FileNotFoundError("目录不存在")
-    dirs, videos, images = [], [], []
+    dirs, videos, images, audios, models = [], [], [], [], []
     try:
         with os.scandir(abs_dir) as it:
             for e in it:
@@ -1494,12 +1542,14 @@ def list_dir(rel: str) -> dict:
                         if skip_dir(e.name):
                             continue
                         st = e.stat(follow_symlinks=False)
-                        nv, ni = count_media(e.path)
+                        nv, ni, na, nm = count_media(e.path)
                         dirs.append({
                             "name": e.name,
                             "path": ROOT.rel(e.path),
                             "count": nv,
                             "imgCount": ni,
+                            "audioCount": na,
+                            "modelCount": nm,
                             "subs": has_subdir(e.path),
                             "mtime": st.st_mtime,
                         })
@@ -1520,6 +1570,12 @@ def list_dir(rel: str) -> dict:
                         elif is_image(e.name):
                             item["kind"] = "img"
                             images.append(item)
+                        elif is_audio(e.name):
+                            item["kind"] = "aud"
+                            audios.append(item)
+                        elif is_model(e.name):
+                            item["kind"] = "3d"
+                            models.append(item)
                 except OSError:
                     continue
     except OSError as exc:
@@ -1533,12 +1589,14 @@ def list_dir(rel: str) -> dict:
         extra = []
         for m in ROOT.mounts:
             try:
-                mv, mi = count_media(m["path"])
+                mv, mi, ma, mm = count_media(m["path"])
                 extra.append({
                     "name": m["name"],
                     "path": "@" + m["id"],
                     "count": mv,
                     "imgCount": mi,
+                    "audioCount": ma,
+                    "modelCount": mm,
                     "subs": has_subdir(m["path"]),
                     "mtime": 0,
                     "mount": True,
@@ -1551,6 +1609,8 @@ def list_dir(rel: str) -> dict:
     dirs.sort(key=lambda d: (0 if d.get("mount") else 1, natkey(d["name"])))
     videos.sort(key=lambda v: natkey(v["name"]))
     images.sort(key=lambda v: natkey(v["name"]))
+    audios.sort(key=lambda v: natkey(v["name"]))
+    models.sort(key=lambda v: natkey(v["name"]))
 
     crumbs = []
     if mount is not None:
@@ -1580,8 +1640,12 @@ def list_dir(rel: str) -> dict:
         "dirs": dirs,
         "videos": videos,
         "images": images,
+        "audios": audios,
+        "models": models,
         "total": len(videos),
         "totalImages": len(images),
+        "totalAudios": len(audios),
+        "totalModels": len(models),
     }
 
 
@@ -1621,6 +1685,51 @@ def flat_media(rel: str, kind: str = "") -> list[dict]:
 
 def flat_videos(rel: str) -> list[dict]:
     return flat_media(rel, "vid")
+
+
+def next_folder_video(rel_video: str) -> dict | None:
+    """当前视频所在文件夹播完后，接着播同级下一个文件夹的第一集。
+
+    同级里没有视频的文件夹（空的、只有图片的）会自动跳过，一直往后找，
+    直到找到有视频的文件夹；同级走到头返回 None。
+
+    返回 flat_media 格式的视频项（path/name/folder/...），前端拿 path 直接 playPath。
+    """
+    try:
+        abs_video = ROOT.resolve(rel_video)
+    except (ValueError, OSError):
+        return None
+    if not os.path.isfile(abs_video):
+        return None
+    folder = os.path.dirname(abs_video)
+    parent = os.path.dirname(folder)
+    if not parent or parent == folder or not os.path.isdir(parent):
+        return None
+    try:
+        dirs = []
+        with os.scandir(parent) as it:
+            for e in it:
+                try:
+                    if e.is_dir(follow_symlinks=False) and not skip_dir(e.name):
+                        dirs.append(e.path)
+                except OSError:  # noqa: BLE001
+                    continue
+    except OSError:  # noqa: BLE001
+        return None
+    dirs.sort(key=lambda p: natkey(os.path.basename(p)))
+    norm = lambda p: os.path.normcase(os.path.abspath(p))  # noqa: E731
+    try:
+        cur = next(i for i, p in enumerate(dirs) if norm(p) == norm(folder))
+    except StopIteration:
+        return None
+    for d in dirs[cur + 1:]:
+        try:
+            items = flat_media(ROOT.rel(d), "vid")
+        except Exception:  # noqa: BLE001
+            continue
+        if items:
+            return items[0]
+    return None
 
 
 def search_media(q: str, limit: int = 600) -> list[dict]:
@@ -1724,16 +1833,14 @@ def set_progress(rel: str, t: float, d: float, done: bool = False):
 
 
 def _media_under(path: str) -> tuple[list, list]:
-    """目录下所有视频、图片的绝对路径（递归，跳过程序目录）"""
+    """目录下所有视频、图片、音频、3D 模型的绝对路径（递归，跳过程序目录）"""
     vids, pics = [], []
     for dirpath, dirnames, files in os.walk(path):
         dirnames[:] = [d for d in dirnames if not skip_dir(d)]
         for n in files:
-            if is_video(n):
+            if is_video(n) or is_image(n) or is_audio(n) or is_model(n):
                 vids.append(os.path.join(dirpath, n))
-            elif is_image(n):
-                pics.append(os.path.join(dirpath, n))
-        if len(vids) + len(pics) > 20000:
+        if len(vids) > 20000:
             break
     return vids, pics
 
@@ -1769,6 +1876,7 @@ def delete_media(paths: list) -> dict:
                 failed.append({"path": rel, "why": "程序目录不能删"})
                 continue
             vids, pics = _media_under(p)
+            cv, ci, ca, cm = count_media(p)
             thumbs, ckeys, sides = [], [], []
             for v in vids + pics:
                 try:
@@ -1786,7 +1894,8 @@ def delete_media(paths: list) -> dict:
                 failed.append({"path": rel, "why": "删不掉：%s" % exc})
                 continue
             removed.append(rel)
-            folders.append({"path": rel, "videos": len(vids), "images": len(pics)})
+            folders.append({"path": rel, "videos": cv, "images": ci,
+                            "audios": ca, "models": cm})
             for k in thumbs + sides:
                 if not k:
                     continue
@@ -1806,9 +1915,9 @@ def delete_media(paths: list) -> dict:
                 pg_dirty = True
             continue
 
-        # ---------- 单个视频 / 图片 ----------
-        if not (is_video(p) or is_image(p)):
-            failed.append({"path": rel, "why": "不是视频或图片文件"})
+        # ---------- 单个视频 / 图片 / 音频 / 3D 模型 ----------
+        if not (is_video(p) or is_image(p) or is_audio(p) or is_model(p)):
+            failed.append({"path": rel, "why": "不是视频、图片、音频或 3D 文件"})
             continue
         try:
             key = _thumb_key(p)                       # 先算封面键，删完就没了
@@ -1905,6 +2014,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/flat":
                 return self.json({"ok": True,
                                   "items": flat_videos(self._q(q, "path"))})
+            if path == "/api/next-folder-video":
+                return self.json({"ok": True,
+                                  "item": next_folder_video(self._q(q, "path"))})
             if path == "/api/flatmedia":
                 return self.json({"ok": True,
                                   "items": flat_media(self._q(q, "path"),
@@ -2108,7 +2220,7 @@ class Handler(BaseHTTPRequestHandler):
             "local": f"http://127.0.0.1:{port}",
             "host": socket.gethostname(),
             "qr": bool(segno),
-            "version": "1.0",
+            "version": "1.1",
             "ffmpeg": bool(ff_tools()[0]),
         })
 
@@ -2148,6 +2260,7 @@ class Handler(BaseHTTPRequestHandler):
         newest = sorted(root_list["dirs"], key=lambda d: -d["mtime"])[:8]
         self.json({"ok": True, "root": ROOT.name, "dirs": root_list["dirs"],
                    "videos": root_list["videos"], "images": root_list["images"],
+                   "audios": root_list["audios"], "models": root_list["models"],
                    "recent": recent, "newest": newest})
 
     def stream(self, rel: str, mode: str = ""):
