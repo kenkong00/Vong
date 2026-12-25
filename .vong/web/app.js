@@ -62,9 +62,9 @@
     return m ? `${m}:${String(s).padStart(2, '0')}` : `0:${String(s).padStart(2, '0')}`;
   };
   const baseName = (p) => p.split('/').pop() || p;
-  const stem = (n) => n.replace(/\.(mp4|m4v|mov|webm|mkv|avi|wmv|flv|ts|mpg|mpeg|3gp|rmvb|rm|asf|vob|ogv|m2ts|mts|f4v|jpg|jpeg|jfif|png|webp|gif|bmp|avif|svg|tif|tiff|mp3|wav|flac|m4a|aac|ogg|oga|opus|wma|aiff|aif|fbx|glb|gltf|obj|stl|ply)$/i, '');
+  const stem = (n) => n.replace(/\.(mp4|m4v|mov|webm|mkv|avi|wmv|flv|ts|mpg|mpeg|3gp|rmvb|rm|asf|vob|ogv|m2ts|mts|f4v|jpg|jpeg|jfif|png|webp|gif|bmp|avif|svg|tif|tiff|mp3|wav|flac|m4a|aac|ogg|oga|opus|wma|aiff|aif|fbx|glb|gltf|obj|stl|ply|blend)$/i, '');
   const AUDIO_RE = /\.(mp3|wav|flac|m4a|aac|ogg|oga|opus|wma|aiff|aif)$/i;
-  const MODEL_RE = /\.(fbx|glb|gltf|obj|stl|ply)$/i;
+  const MODEL_RE = /\.(fbx|glb|gltf|obj|stl|ply|blend)$/i;
   const isAudItem = (v) => !!(v && (v.kind === 'aud' || AUDIO_RE.test(v.name || v.path || '')));
   const isModelItem = (v) => !!(v && (v.kind === '3d' || MODEL_RE.test(v.name || v.path || '')));
   /* 按路径判断该用哪个窗口打开：img 灯箱 / aud 音频 / 3d 模型 / vid 视频 */
@@ -444,9 +444,13 @@
     const nm = stem(v.name || baseName(v.path));
     const ext = ((v.ext || (v.name || '').split('.').pop() || '').replace('.', '') || '3D').toUpperCase();
     const sub = [ext, v.sizeText || '', v.folder && searchQ ? v.folder : ''].filter(Boolean).join(' · ');
+    const thumb = ext === 'BLEND'
+      ? `<img data-thumb src="${thumbURL(v.path)}" loading="lazy" decoding="async" alt="">`
+      : '';
     return `<article class="card" data-kind="3d" data-path="${esc(v.path)}" tabindex="0" role="button">
         <div class="thumb">
           <div class="ph">${icon('cube')}<div class="hint">3D 模型</div></div>
+          ${thumb}
           <span class="kind">${icon('cube')}</span>
           <span class="pick"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>
           <span class="badge">${esc(ext)}</span>
@@ -2961,8 +2965,9 @@
     $('#m3dSub').textContent = [ext.toUpperCase(), item && item.sizeText ? item.sizeText : '',
       folderLabel(parent) || S.cfg.rootName].filter(Boolean).join(' · ');
     $('#m3dStat').textContent = '';
+    const isBlend = ext === 'blend';
     $('#m3dLoad').classList.add('on');
-    $('#m3dLoadTxt').textContent = '正在加载模型…';
+    $('#m3dLoadTxt').textContent = isBlend ? '正在用 Blender 转换 .blend…' : '正在加载模型…';
     m3SetErr('');
     M3.wire = false; M3.auto = true; M3.grid = true; M3.speed = 1;
     paintM3Buttons();
@@ -2974,13 +2979,13 @@
       if (token !== M3.loadToken || !M3.on) return;
       const h = await M3.mod.open({
         container: $('#m3dCanvas'),
-        url: '/stream?path=' + enc(path),
-        ext,
+        url: isBlend ? ('/api/blend-glb?path=' + enc(path)) : ('/stream?path=' + enc(path)),
+        ext: isBlend ? 'glb' : ext,
         onProgress: (p) => {
           if (token !== M3.loadToken) return;
-          $('#m3dLoadTxt').textContent = (p > 0 && p < 1)
-            ? '正在加载模型… ' + Math.round(p * 100) + '%'
-            : '正在解析模型…';
+          $('#m3dLoadTxt').textContent = isBlend
+            ? (p > 0 && p < 1 ? '正在加载已转换的模型… ' + Math.round(p * 100) + '%' : '正在解析模型…')
+            : ((p > 0 && p < 1) ? '正在加载模型… ' + Math.round(p * 100) + '%' : '正在解析模型…');
         },
         onMeta: (meta) => {
           if (token !== M3.loadToken) return;
@@ -3013,7 +3018,7 @@
       if (token !== M3.loadToken) return;
       $('#m3dLoad').classList.remove('on');
       const msg = (e && e.message) ? e.message : '模型加载失败';
-      m3SetErr(msg + '（支持 FBX / GLB / GLTF / OBJ / STL / PLY）');
+      m3SetErr(msg + '（支持 FBX / GLB / GLTF / OBJ / STL / PLY / BLEND）');
     }
   }
 

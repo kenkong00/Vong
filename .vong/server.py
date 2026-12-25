@@ -8,7 +8,8 @@
   · 播放进度服务端持久化（电脑 / 手机共用同一份进度）
   · 侧挂字幕（同名 .srt / .vtt）自动转 WebVTT
   · 音频（mp3 / flac / wav / m4a …）识别与流式播放
-  · 3D 模型（fbx / glb / gltf / obj / stl / ply）识别，前端 three.js 查看器预览
+  · 3D 模型（fbx / glb / gltf / obj / stl / ply / blend）识别，前端 three.js 查看器预览
+  · Blender .blend 由本机 Blender 无头转为 glb / 缩略图并缓存
   · 二维码 / 局域网地址，手机扫码即看
 
 启动：python server.py [--port 8899] [--root 目录] [--open]
@@ -16,6 +17,7 @@
 from __future__ import annotations
 
 import ctypes
+import glob
 import hashlib
 import io
 import json
@@ -54,8 +56,8 @@ IMAGE_EXTS = (".jpg", ".jpeg", ".jfif", ".png", ".webp", ".gif", ".bmp",
 AUDIO_EXTS = (".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".oga",
               ".opus", ".wma", ".aiff", ".aif")
 
-# 能被前端 3D 查看器（three.js）打开的模型格式
-MODEL_EXTS = (".fbx", ".glb", ".gltf", ".obj", ".stl", ".ply")
+# 能被前端 3D 查看器（three.js）打开的模型格式（.blend 由本机 Blender 转成 glb）
+MODEL_EXTS = (".fbx", ".glb", ".gltf", ".obj", ".stl", ".ply", ".blend")
 
 MIME = {
     ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime",
@@ -77,6 +79,7 @@ MIME = {
     ".fbx": "application/octet-stream", ".glb": "model/gltf-binary",
     ".gltf": "model/gltf+json", ".obj": "text/plain; charset=utf-8",
     ".stl": "model/stl", ".ply": "application/octet-stream",
+    ".blend": "application/x-blender",
 }
 
 SKIP_DIRS = {".vong", "node_modules", "System Volume Information",
@@ -87,6 +90,115 @@ COUNT_TTL = 25.0
 
 _lock = threading.Lock()
 _count_cache: dict[str, tuple[float, tuple[int, int, int, int]]] = {}
+
+
+# ------------------------------------------------------------------ Blender .blend 转换
+# three.js 读不了 .blend 二进制，交给本机 Blender 无头导成 glb / 渲染缩略图并缓存。
+BLEND_CACHE = os.path.join(DATA, "blend_cache")
+BLEND_BRIDGE = os.path.join(BASE, "blender_bridge.py")
+BLEND_VER = "b2"
+_blender_found: list[str] = []
+_blend_locks: dict[str, threading.Lock] = {}
+_blend_guard = threading.Lock()
+_blend_sem = threading.Semaphore(2)   # 最多同时跑 2 个 Blender 进程
+_blend_fail: set[str] = set()
+
+
+def is_blend(name: str) -> bool:
+    return os.path.splitext(name)[1].lower() == ".blend"
+
+
+def find_blender() -> str:
+    """自动定位本机 blender.exe（可用 config.json 的 blender 字段覆盖）。"""
+    if _blender_found:
+        return _blender_found[0]
+    cands: list[str] = []
+    try:
+        c = load_config().get("blender")
+        if c:
+            cands.append(c)
+    except Exception:  # noqa: BLE001
+        pass
+    cands.append(shutil.which("blender") or "")
+    for drive in "CDEFGHIL":
+        for pat in (rf"{drive}:\Program Files\Blender Foundation\Blender *\blender.exe",
+                    rf"{drive}:\Blender *\blender.exe",
+                    rf"{drive}:\Blender\blender.exe"):
+            cands.extend(sorted(glob.glob(pat), reverse=True))
+    for p in cands:
+        if p and os.path.isfile(p):
+            _blender_found.append(p)
+            return p
+    _blender_found.append("")
+    return ""
+
+
+def _blend_lock_for(key: str) -> threading.Lock:
+    with _blend_guard:
+        lk = _blend_locks.get(key)
+        if lk is None:
+            lk = _blend_locks[key] = threading.Lock()
+            if len(_blend_locks) > 1000:
+                _blend_locks.clear()
+        return lk
+
+
+def blend_asset(abs_path: str, mode: str) -> str:
+    """把 .blend 转成 glb 或 jpg 缩略图，返回缓存文件路径（失败返回空串）。"""
+    if mode not in ("glb", "thumb"):
+        return ""
+    blender = find_blender()
+    if not blender or not os.path.isfile(abs_path) or not os.path.isfile(BLEND_BRIDGE):
+        return ""
+    try:
+        st = os.stat(abs_path)
+        sig = "%d|%d|%s|%s" % (st.st_size, int(st.st_mtime), abs_path, BLEND_VER)
+    except OSError:
+        return ""
+    key = hashlib.md5(sig.encode("utf-8", "ignore")).hexdigest()
+    out = os.path.join(BLEND_CACHE, key + (".glb" if mode == "glb" else ".jpg"))
+    if os.path.exists(out) and os.path.getsize(out) > 200:
+        return out
+    fkey = key + "|" + mode
+    if fkey in _blend_fail:
+        return ""
+    lk = _blend_lock_for(fkey)
+    if not lk.acquire(blocking=False):
+        lk.acquire()
+        lk.release()
+        return out if os.path.exists(out) and os.path.getsize(out) > 200 else ""
+    try:
+        if os.path.exists(out) and os.path.getsize(out) > 200:
+            return out
+        if not _blend_sem.acquire(timeout=30):
+            return ""
+        try:
+            os.makedirs(BLEND_CACHE, exist_ok=True)
+            # Blender 会按输出格式自动补扩展名，所以临时文件也必须以 .glb / .jpg 结尾
+            tmp = os.path.splitext(out)[0] + ".part" + os.path.splitext(out)[1]
+            env = os.environ.copy()
+            env.update({"VONG_MODE": mode, "VONG_IN": abs_path, "VONG_OUT": tmp})
+            r = subprocess.run(
+                [blender, "-b", "--factory-startup", abs_path, "--python", BLEND_BRIDGE],
+                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=240, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if r.returncode != 0 or not os.path.exists(tmp) or os.path.getsize(tmp) < 200:
+                tail = (r.stdout + r.stderr).decode("utf-8", "replace")[-400:].strip()
+                print("[blend] %s %s failed rc=%s: %s" %
+                      (mode, os.path.basename(abs_path), r.returncode, tail.replace("\n", " | ")))
+                _blend_fail.add(fkey)
+                return ""
+            os.replace(tmp, out)
+            return out
+        except Exception as exc:  # noqa: BLE001
+            print("[blend] %s %s error: %r" % (mode, os.path.basename(abs_path), exc))
+            _blend_fail.add(fkey)
+            return ""
+        finally:
+            _blend_sem.release()
+    finally:
+        lk.release()
 
 
 # ------------------------------------------------------------------ 封面缩略图
@@ -1021,11 +1133,13 @@ def _thumb_key(abs_path: str, st=None) -> str:
 
 
 def make_thumb(abs_path: str) -> str:
-    """给视频生成 360x480 的 jpg 封面，返回缓存文件路径（失败返回空串）。"""
+    """给视频 / Blender 文件生成 jpg 封面，返回缓存文件路径（失败返回空串）。"""
     try:
         st = os.stat(abs_path)
     except OSError:
         return ""
+    if is_blend(abs_path):
+        return blend_asset(abs_path, "thumb")
     os.makedirs(THUMB_DIR, exist_ok=True)
     key = _thumb_key(abs_path, st)
     out = os.path.join(THUMB_DIR, key + ".jpg")
@@ -1129,8 +1243,9 @@ def make_thumb(abs_path: str) -> str:
 
 
 def find_first_media(path: str) -> str:
-    """目录里（含子目录）第一个视频；没有视频就用第一张图片，作为分类封面。"""
+    """目录里（含子目录）第一个视频；没有视频就用第一张图片或 .blend，作为分类封面。"""
     first_pic = ""
+    first_model = ""
     try:
         for dirpath, dirnames, files in os.walk(path):
             dirnames[:] = sorted([d for d in dirnames if not skip_dir(d)],
@@ -1141,9 +1256,11 @@ def find_first_media(path: str) -> str:
                     return p
                 if not first_pic and is_image(f):
                     first_pic = p
+                if not first_model and is_blend(f):
+                    first_model = p
     except Exception:  # noqa: BLE001
         pass
-    return first_pic
+    return first_pic or first_model
 
 
 def find_first_video(path: str) -> str:
@@ -2045,6 +2162,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.subtitle(self._q(q, "path"))
             if path == "/qr.png":
                 return self.qr(self._q(q, "text"))
+            if path == "/api/blend-glb":
+                return self.api_blend_glb(self._q(q, "path"))
             if path == "/thumb":
                 return self.thumb(self._q(q, "path"), self._q(q, "dir"))
             if path == "/img":
@@ -2220,8 +2339,9 @@ class Handler(BaseHTTPRequestHandler):
             "local": f"http://127.0.0.1:{port}",
             "host": socket.gethostname(),
             "qr": bool(segno),
-            "version": "1.1",
+            "version": "1.2",
             "ffmpeg": bool(ff_tools()[0]),
+            "blender": bool(find_blender()),
         })
 
     def api_probe(self, rel: str, caps: str = ""):
@@ -2363,6 +2483,24 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
         except Exception:  # noqa: BLE001
             self.close_connection = True
+
+    def api_blend_glb(self, rel: str):
+        """把 .blend 转成 glb 后交给 three.js GLTFLoader。"""
+        p = ROOT.resolve(rel)
+        if not os.path.isfile(p) or not is_blend(p):
+            return self.err(404, "不是 Blender 文件")
+        f = blend_asset(p, "glb")
+        if not f:
+            return self.err(500, "Blender 转换失败，请确认本机已安装 Blender")
+        try:
+            with open(f, "rb") as fh:
+                body = fh.read()
+        except OSError:
+            return self.err(404, "读取转换结果失败")
+        tag = os.path.basename(f).split(".")[0]
+        self._send(200, body, "model/gltf-binary",
+                   {"Cache-Control": "public, max-age=86400",
+                    "ETag": f'"{tag}"'})
 
     def thumb(self, rel: str, is_dir: str):
         p = ROOT.resolve(rel)

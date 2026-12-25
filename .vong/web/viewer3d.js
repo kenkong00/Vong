@@ -1,10 +1,10 @@
 /* ================= vong 3D 查看器（three.js 本地 vendor） =================
-   支持 FBX（含骨骼动画）/ GLB / GLTF / OBJ / STL / PLY
+   支持 FBX（含骨骼动画）/ GLB / GLTF / OBJ / STL / PLY / BLEND（服务端转 glb）
    对外只暴露 open()：加载完成返回一个句柄，app.js 通过句柄控制工具栏。 */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-const SUPPORTED = ['fbx', 'glb', 'gltf', 'obj', 'stl', 'ply'];
+const SUPPORTED = ['fbx', 'glb', 'gltf', 'obj', 'stl', 'ply', 'blend'];
 
 async function loadAsset(url, ext, onProgress) {
   const prog = (ev) => {
@@ -24,7 +24,7 @@ async function loadAsset(url, ext, onProgress) {
       res({ root, clips: root.animations || [] });
     }, prog, fail));
   }
-  if (ext === 'glb' || ext === 'gltf') {
+  if (ext === 'glb' || ext === 'gltf' || ext === 'blend') {
     const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
     const loader = new GLTFLoader();
     return await new Promise((res, rej) => loader.load(url, (gltf) => {
