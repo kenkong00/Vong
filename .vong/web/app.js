@@ -2975,7 +2975,7 @@
     markCurrent(path);
     setMediaUrl(path, dirForMedia(path));
     try {
-      if (!M3.mod) M3.mod = await import('/static/viewer3d.js');
+      if (!M3.mod) M3.mod = await import('/static/viewer3d.js?v=20261225b');
       if (token !== M3.loadToken || !M3.on) return;
       const h = await M3.mod.open({
         container: $('#m3dCanvas'),

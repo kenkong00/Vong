@@ -1,8 +1,8 @@
 /* ================= vong 3D 查看器（three.js 本地 vendor） =================
    支持 FBX（含骨骼动画）/ GLB / GLTF / OBJ / STL / PLY / BLEND（服务端转 glb）
    对外只暴露 open()：加载完成返回一个句柄，app.js 通过句柄控制工具栏。 */
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import * as THREE from './vendor/three/three.module.js';
+import { OrbitControls } from './vendor/addons/controls/OrbitControls.js';
 
 const SUPPORTED = ['fbx', 'glb', 'gltf', 'obj', 'stl', 'ply', 'blend'];
 
@@ -18,21 +18,21 @@ async function loadAsset(url, ext, onProgress) {
   };
 
   if (ext === 'fbx') {
-    const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js');
+    const { FBXLoader } = await import('./vendor/addons/loaders/FBXLoader.js');
     const loader = new FBXLoader();
     return await new Promise((res, rej) => loader.load(url, (root) => {
       res({ root, clips: root.animations || [] });
     }, prog, fail));
   }
   if (ext === 'glb' || ext === 'gltf' || ext === 'blend') {
-    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+    const { GLTFLoader } = await import('./vendor/addons/loaders/GLTFLoader.js');
     const loader = new GLTFLoader();
     return await new Promise((res, rej) => loader.load(url, (gltf) => {
       res({ root: gltf.scene || gltf.scenes[0], clips: gltf.animations || [] });
     }, prog, fail));
   }
   if (ext === 'obj') {
-    const { OBJLoader } = await import('three/addons/loaders/OBJLoader.js');
+    const { OBJLoader } = await import('./vendor/addons/loaders/OBJLoader.js');
     const loader = new OBJLoader();
     return await new Promise((res, rej) => loader.load(url, (group) => {
       group.traverse((o) => {
@@ -46,7 +46,7 @@ async function loadAsset(url, ext, onProgress) {
     }, prog, fail));
   }
   if (ext === 'stl') {
-    const { STLLoader } = await import('three/addons/loaders/STLLoader.js');
+    const { STLLoader } = await import('./vendor/addons/loaders/STLLoader.js');
     const loader = new STLLoader();
     return await new Promise((res, rej) => loader.load(url, (geo) => {
       if (!geo.attributes.normal) geo.computeVertexNormals();
@@ -59,7 +59,7 @@ async function loadAsset(url, ext, onProgress) {
     }, prog, fail));
   }
   if (ext === 'ply') {
-    const { PLYLoader } = await import('three/addons/loaders/PLYLoader.js');
+    const { PLYLoader } = await import('./vendor/addons/loaders/PLYLoader.js');
     const loader = new PLYLoader();
     return await new Promise((res, rej) => loader.load(url, (geo) => {
       if (!geo.attributes.normal) geo.computeVertexNormals();
@@ -111,7 +111,7 @@ export async function open(opts) {
   let pmrem = null;
   let envRT = null;
   try {
-    const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js');
+    const { RoomEnvironment } = await import('./vendor/addons/environments/RoomEnvironment.js');
     pmrem = new THREE.PMREMGenerator(renderer);
     envRT = pmrem.fromScene(new RoomEnvironment(renderer), 0.04);
     scene.environment = envRT.texture;
@@ -141,6 +141,7 @@ export async function open(opts) {
   let grid = null;
   let homePos = new THREE.Vector3(2, 1.4, 3);
   let homeTarget = new THREE.Vector3(0, 0, 0);
+  let fitMaxDim = 0;
 
   const ro = new ResizeObserver(() => resize());
   ro.observe(container);
@@ -152,6 +153,18 @@ export async function open(opts) {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    // 横竖屏切换时按新宽高比重算默认取景距离，避免竖屏把模型裁掉
+    if (fitMaxDim > 0) {
+      const vf = THREE.MathUtils.degToRad(camera.fov);
+      const hf = 2 * Math.atan(Math.tan(vf / 2) * Math.max(0.2, camera.aspect));
+      const d = Math.max((fitMaxDim / 2) / Math.tan(vf / 2),
+                         (fitMaxDim / 2) / Math.tan(hf / 2)) * 1.22;
+      homePos.copy(new THREE.Vector3(0.62, 0.3, 0.92).normalize().multiplyScalar(d));
+      camera.near = Math.max(0.001, d / 300);
+      camera.far = d * 120;
+      camera.updateProjectionMatrix();
+      controls.maxDistance = d * 14;
+    }
   }
   resize();
 
@@ -317,9 +330,13 @@ export async function open(opts) {
   // SkeletonHelper 内部把顶点换算到 root 空间、再用 root.matrixWorld 渲染，
   // 所以它天然跟着 pivot 偏移走，不需要（也不能）再手动挪位置。
 
-  // 相机：按模型最大边取景，斜上方 3/4 视角
-  const fovRad = THREE.MathUtils.degToRad(camera.fov);
-  const dist = (maxDim / (2 * Math.tan(fovRad / 2))) * 1.34;
+  // 相机：同时按垂直/水平视场角取景（竖屏 iPad / 手机水平视野更窄，避免模型被裁），斜上方 3/4 视角
+  const vFov = THREE.MathUtils.degToRad(camera.fov);
+  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.2, camera.aspect));
+  const distV = (maxDim / 2) / Math.tan(vFov / 2);
+  const distH = (maxDim / 2) / Math.tan(hFov / 2);
+  const dist = Math.max(distV, distH) * 1.22;
+  fitMaxDim = maxDim;
   const dir = new THREE.Vector3(0.62, 0.3, 0.92).normalize();
   homePos = dir.multiplyScalar(dist);
   homeTarget = new THREE.Vector3(0, 0, 0);
