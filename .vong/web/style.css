@@ -1131,3 +1131,108 @@ body.is-audio.lb-open .player,body.is-3d.lb-open .player{display:block!important
   .m3d-stat{display:none}
 }
 body.is-playing .card[data-kind="aud"].sel .kind{display:none}
+
+/* ================= 文本 / PDF：卡片 ================= */
+.card[data-kind="txt"] .thumb{background:
+  radial-gradient(120% 90% at 30% 0%,rgba(245,199,107,.18),transparent 62%),
+  radial-gradient(110% 90% at 90% 100%,rgba(255,45,85,.10),transparent 60%),#101018}
+.card[data-kind="txt"] .ph{color:#f3cc82}
+.card[data-kind="txt"] .ph svg{opacity:.92;width:32px;height:32px}
+.card[data-kind="txt"] .kind{color:#f7d79b;background:rgba(18,14,8,.66);border-color:rgba(245,199,107,.42)}
+.card[data-kind="txt"]:hover .kind{border-color:rgba(245,199,107,.85);color:#fff0d2}
+.card[data-kind="pdf"] .thumb{background:
+  radial-gradient(120% 90% at 30% 0%,rgba(255,112,96,.20),transparent 62%),
+  radial-gradient(110% 90% at 90% 100%,rgba(255,45,85,.12),transparent 60%),#130f12}
+.card[data-kind="pdf"] .ph{color:#ff9689}
+.card[data-kind="pdf"] .ph svg{opacity:.92;width:32px;height:32px}
+.card[data-kind="pdf"] .kind{color:#ffb1a6;background:rgba(22,10,12,.66);border-color:rgba(255,112,96,.45)}
+.card[data-kind="pdf"]:hover .kind{border-color:rgba(255,112,96,.85);color:#ffe0db}
+
+/* 筛选栏变多后允许换行，窄屏不挤出 */
+.mfilter{flex-wrap:wrap;justify-content:flex-end}
+
+/* 右侧文本 / PDF 通用顶栏 */
+body.is-txt .player,body.is-pdf .player,
+body.is-txt .m3d,body.is-pdf .m3d,
+body.is-txt .ap,body.is-pdf .ap{display:none!important}
+
+.doc-top{display:flex;align-items:center;gap:8px;flex:0 0 auto;
+  padding:calc(12px + env(safe-area-inset-top,0px)) 12px 10px;
+  background:rgba(10,12,18,.94);border-bottom:1px solid rgba(255,255,255,.07)}
+.doc-ttl{display:flex;flex-direction:column;min-width:0;flex:1 1 auto}
+.doc-ttl b{font-size:14px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.doc-ttl span{font-size:11px;color:#7a7f95;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ================= 文本阅读器 ================= */
+.docv{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden;
+  color:#e9ebf2;background:#0d0f15}
+.docv[hidden],.pdfv[hidden]{display:none!important}
+.doc-body{flex:1 1 auto;min-height:0;overflow:auto;padding:18px 22px 24px;-webkit-overflow-scrolling:touch}
+.doc-body pre{margin:0;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Microsoft YaHei",monospace;
+  font-size:15px;line-height:1.78;color:#e2e4ee;letter-spacing:.01em}
+.doc-more{margin-top:18px;text-align:center}
+.doc-more[hidden]{display:none}
+.doc-more .txt-btn{background:rgba(255,255,255,.09);color:#e6e8f2;border:1px solid rgba(255,255,255,.14);
+  padding:7px 16px;border-radius:9px;font-size:12px}
+.doc-more .txt-btn:disabled{opacity:.55}
+.doc-bar{flex:0 0 auto;display:flex;align-items:center;gap:10px;justify-content:space-between;
+  padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px));
+  background:rgba(10,12,18,.94);border-top:1px solid rgba(255,255,255,.07)}
+.doc-stat{font-size:11px;color:#81869c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.doc-bar .m3d-btn{flex:0 0 auto}
+
+/* ================= PDF 阅读器 ================= */
+.pdfv{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden;background:#181a20}
+.pdf-frame{flex:1 1 auto;width:100%;min-height:0;border:0;background:#fff}
+@media (max-width:470px){
+  .doc-body{padding:12px 14px 18px}
+  .doc-stat{font-size:10px}
+}
+
+/* ================= 文本阅读器：字号下拉 / 编码 / 全屏阅读 ================= */
+.dd{position:relative;flex:0 0 auto}
+.dd-btn{display:flex;align-items:center;justify-content:center;gap:4px;min-width:64px}
+.dd-caret{width:12px;height:12px;opacity:.72;transition:transform .16s}
+.dd.open .dd-caret{transform:rotate(180deg)}
+.dd-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;min-width:136px;padding:6px;
+  border-radius:12px;background:rgba(22,24,33,.98);border:1px solid rgba(255,255,255,.13);
+  box-shadow:0 18px 42px -16px #000;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.dd-menu[hidden]{display:none}
+.dd-h{padding:4px 9px 6px;font-size:10.5px;color:#7c8198}
+.dd-menu button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;
+  padding:7px 9px;border-radius:8px;font-size:12.5px;color:#d9dbe8;text-align:left;white-space:nowrap}
+.dd-menu button em{font-style:normal;font-size:10.5px;color:#7e8399;font-variant-numeric:tabular-nums}
+.dd-menu button:hover{background:rgba(255,255,255,.08);color:#fff}
+.dd-menu button.on{background:rgba(255,45,85,.17);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,45,85,.32)}
+.dd-menu button.on em{color:#ff9aac}
+.icon-btn.on{background:rgba(255,45,85,.18);color:#ff9aac}
+.doc-tools{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.doc-sel{height:28px;max-width:132px;padding:0 6px;border-radius:8px;font-size:11.5px;color:#dfe2f0;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);outline:none}
+.doc-sel option{background:#141824;color:#e6e8f2}
+.doc-prog{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.06);
+  pointer-events:none;opacity:0;transition:opacity .2s;z-index:5}
+.doc-prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,#25f4ee,#ff2d55)}
+body.doc-full .doc-prog{opacity:1}
+/* 全屏阅读模式：铺满整个视口（iOS Safari 不支持元素全屏 API，用 fixed 保证 iPad/iPhone 可用） */
+body.doc-full .docv{position:fixed!important;inset:0!important;z-index:450!important;
+  width:auto!important;height:auto!important;max-width:none!important;min-width:0!important;
+  border:0!important;border-radius:0!important;background:#0f1118}
+body.doc-full .doc-top{padding-left:max(12px,env(safe-area-inset-left,0px));
+  padding-right:max(12px,env(safe-area-inset-right,0px))}
+body.doc-full .doc-body{padding:26px max(24px,calc((100% - 860px) / 2)) 40px}
+body.doc-full .doc-body pre{line-height:2;letter-spacing:.02em;color:#e7e9f2}
+body.doc-full .doc-bar{padding-left:max(12px,env(safe-area-inset-left,0px));
+  padding-right:max(12px,env(safe-area-inset-right,0px))}
+@media (max-width:700px){
+  .doc-bar{gap:6px;flex-wrap:wrap}
+  .doc-stat{flex:1 1 120px}
+  .doc-sel{max-width:118px}
+  body.doc-full .doc-body{padding:16px 20px 30px}
+  body.doc-full .doc-bar .m3d-btn{display:none}
+}
+/* .stage 的 transform 会撑出包含块，使内部 fixed 的 .docv 只铺满右侧栏；全屏阅读时清掉 */
+body.doc-full .stage{transform:none!important;position:fixed!important;inset:0!important;
+  z-index:450!important;width:auto!important;height:auto!important;padding:0!important;border:0!important}
+body.doc-full .stage{max-width:none!important;min-width:0!important;flex:none!important;display:flex!important}

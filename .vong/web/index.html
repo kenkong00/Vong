@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-touch-icon" href="/static/icon.png">
 <title>vong · 视频站</title>
-<link rel="stylesheet" href="/static/style.css?v=20261225b">
+<link rel="stylesheet" href="/static/style.css?v=20261228b">
 </head>
 <body>
 
@@ -54,6 +54,10 @@
   <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><path d="M12 7.6v5.3"/><path d="M12 16.3v.2"/></symbol>
   <symbol id="i-audio" viewBox="0 0 24 24"><path d="M9.5 17.5V6.2l9-1.8v11.4"/><ellipse cx="6.6" cy="17.8" rx="2.9" ry="2.4"/><ellipse cx="15.6" cy="15.8" rx="2.9" ry="2.4"/></symbol>
   <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2.9 20 7.4v9.2L12 21.1 4 16.6V7.4z"/><path d="M4 7.4 12 12l8-4.6M12 12v9.1"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3.5h8.2L19 8.3v12.2H6z"/><path d="M14 3.5v5h5M9 12.5h7M9 16h5"/></symbol>
+  <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M6 3.5h8.2L19 8.3v12.2H6z"/><path d="M14 3.5v5h5"/><path d="M8.5 16.8V12h2.2a1.5 1.5 0 0 1 0 3H8.5M14.2 16.8V12h1.3a1.5 1.5 0 0 1 0 3h-1.3v1.8"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-exitfull" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
 </svg>
 
 <div class="app" id="app">
@@ -132,6 +136,8 @@
           <button type="button" data-f="img">图片</button>
           <button type="button" data-f="aud">音频</button>
           <button type="button" data-f="3d">3D</button>
+          <button type="button" data-f="txt">文本</button>
+          <button type="button" data-f="pdf">PDF</button>
         </div>
       </div>
       <div class="grid" id="grid"></div>
@@ -336,6 +342,75 @@
         <span class="m3d-stat" id="m3dStat"></span>
       </div>
     </div>
+
+    <!-- ============ 文本阅读器 ============ -->
+    <div class="docv" id="docv" hidden>
+      <div class="doc-top">
+        <button class="icon-btn" id="docClose" title="返回">
+          <svg viewBox="0 0 24 24"><use href="#i-back"/></svg>
+        </button>
+        <div class="doc-ttl"><b id="docName">—</b><span id="docSub"></span></div>
+        <div class="dd" id="docFontWrap">
+          <button type="button" class="txt-btn dd-btn" id="docFont" title="正文字号"
+                  aria-haspopup="true" aria-expanded="false">
+            <span id="docFontLabel">A 15</span>
+            <svg class="dd-caret" viewBox="0 0 24 24"><use href="#i-chev-d"/></svg>
+          </button>
+          <div class="dd-menu" id="docFontMenu" hidden>
+            <div class="dd-h">正文字号</div>
+            <button type="button" data-size="12">偏小 <em>12 px</em></button>
+            <button type="button" data-size="14">较小 <em>14 px</em></button>
+            <button type="button" data-size="15">标准 <em>15 px</em></button>
+            <button type="button" data-size="17">适中 <em>17 px</em></button>
+            <button type="button" data-size="19">较大 <em>19 px</em></button>
+            <button type="button" data-size="22">大 <em>22 px</em></button>
+            <button type="button" data-size="26">特大 <em>26 px</em></button>
+            <button type="button" data-size="30">超大 <em>30 px</em></button>
+          </div>
+        </div>
+        <button type="button" class="icon-btn" id="docFull" title="进入全屏阅读模式">
+          <svg viewBox="0 0 24 24"><use href="#i-full"/></svg>
+        </button>
+        <a class="icon-btn" id="docOpen" target="_blank" rel="noopener" title="新窗口打开原文件">
+          <svg viewBox="0 0 24 24"><use href="#i-link"/></svg>
+        </a>
+      </div>
+      <div class="doc-body" id="docBody">
+        <pre id="docText"></pre>
+        <div class="doc-more" id="docMore" hidden>
+          <button class="txt-btn" id="docMoreBtn">加载更多内容</button>
+        </div>
+      </div>
+      <div class="doc-bar">
+        <span class="doc-stat" id="docStat"></span>
+        <div class="doc-tools">
+          <select class="doc-sel" id="docEnc" title="文本编码（乱码时手动切换）">
+            <option value="auto">自动编码</option>
+            <option value="utf-8">UTF-8</option>
+            <option value="gb18030">GBK / GB18030</option>
+            <option value="big5">Big5</option>
+            <option value="utf-16">UTF-16</option>
+            <option value="latin-1">Latin-1</option>
+          </select>
+          <button class="m3d-btn" id="docCopy">复制全文</button>
+        </div>
+      </div>
+      <div class="doc-prog" id="docProg"><i id="docProgFill"></i></div>
+    </div>
+
+    <!-- ============ PDF 阅读器 ============ -->
+    <div class="pdfv" id="pdfv" hidden>
+      <div class="doc-top">
+        <button class="icon-btn" id="pdfClose" title="返回">
+          <svg viewBox="0 0 24 24"><use href="#i-back"/></svg>
+        </button>
+        <div class="doc-ttl"><b id="pdfName">—</b><span id="pdfSub"></span></div>
+        <a class="icon-btn" id="pdfOpen" target="_blank" rel="noopener" title="新窗口打开 PDF">
+          <svg viewBox="0 0 24 24"><use href="#i-link"/></svg>
+        </a>
+      </div>
+      <iframe class="pdf-frame" id="pdfFrame" title="PDF 预览"></iframe>
+    </div>
   </section>
 </div>
 
@@ -476,6 +551,6 @@
   </div>
 </div>
 
-<script src="/static/app.js?v=20261225b"></script>
+<script src="/static/app.js?v=20261228b"></script>
 </body>
 </html>

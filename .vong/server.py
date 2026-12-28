@@ -10,6 +10,8 @@
   · 音频（mp3 / flac / wav / m4a …）识别与流式播放
   · 3D 模型（fbx / glb / gltf / obj / stl / ply / blend）识别，前端 three.js 查看器预览
   · Blender .blend 由本机 Blender 无头转为 glb / 缩略图并缓存
+  · 文本文件（txt / md / json / csv / 代码 …）识别与在线阅读，自动识别 GBK / UTF-8
+  · PDF 文件识别与浏览器原生预览（支持 Range，iPad 可用）
   · 二维码 / 局域网地址，手机扫码即看
 
 启动：python server.py [--port 8899] [--root 目录] [--open]
@@ -59,6 +61,20 @@ AUDIO_EXTS = (".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".oga",
 # 能被前端 3D 查看器（three.js）打开的模型格式（.blend 由本机 Blender 转成 glb）
 MODEL_EXTS = (".fbx", ".glb", ".gltf", ".obj", ".stl", ".ply", ".blend")
 
+# 纯文本文件：右侧阅读器直接显示（.srt/.vtt 留给视频字幕，不单列）
+TEXT_EXTS = (
+    ".txt", ".text", ".md", ".markdown", ".log", ".json", ".jsonl", ".ndjson",
+    ".csv", ".tsv", ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf",
+    ".properties", ".env", ".nfo", ".gitignore", ".gitattributes", ".editorconfig",
+    ".dockerfile", ".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx",
+    ".html", ".htm", ".css", ".scss", ".less", ".sql", ".sh", ".bash", ".zsh",
+    ".bat", ".cmd", ".ps1", ".java", ".kt", ".kts", ".swift", ".c", ".h",
+    ".cpp", ".hpp", ".cc", ".hh", ".cs", ".go", ".rs", ".php", ".rb", ".lua",
+    ".r", ".pl", ".dart", ".vue", ".svelte", ".gradle", ".cmake", ".makefile",
+    ".rbw", ".tex", ".rst", ".adoc",
+)
+PDF_EXTS = (".pdf",)
+
 MIME = {
     ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime",
     ".webm": "video/webm", ".ogv": "video/ogg", ".mkv": "video/x-matroska",
@@ -80,16 +96,86 @@ MIME = {
     ".gltf": "model/gltf+json", ".obj": "text/plain; charset=utf-8",
     ".stl": "model/stl", ".ply": "application/octet-stream",
     ".blend": "application/x-blender",
+    ".pdf": "application/pdf",
+    ".txt": "text/plain; charset=utf-8", ".text": "text/plain; charset=utf-8",
+    ".md": "text/markdown; charset=utf-8", ".markdown": "text/markdown; charset=utf-8",
+    ".json": "application/json; charset=utf-8", ".jsonl": "application/x-ndjson",
+    ".ndjson": "application/x-ndjson", ".csv": "text/csv; charset=utf-8",
+    ".tsv": "text/tab-separated-values", ".xml": "application/xml; charset=utf-8",
+    ".yaml": "text/yaml; charset=utf-8", ".yml": "text/yaml; charset=utf-8",
+    ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+    ".py": "text/x-python; charset=utf-8", ".log": "text/plain; charset=utf-8",
 }
 
 SKIP_DIRS = {".vong", "node_modules", "System Volume Information",
              "$RECYCLE.BIN", "RECYCLER", "recycler"}
 
 CHUNK = 256 * 1024
+TEXT_CHUNK = 256 * 1024          # 前端一次加载的文本字节数
+TEXT_CHUNK_MAX = 2 * 1024 * 1024
+
+
+def _sample_decodes(sample: bytes, enc: str) -> bool:
+    """采样窗末尾可能恰好切在 UTF-8 / GB18030 多字节字符中间，退掉末 0~3 字节再试。"""
+    for cut in range(4):
+        try:
+            sample[:len(sample) - cut if cut else None].decode(enc)
+            return True
+        except UnicodeDecodeError:
+            continue
+    return False
+
+
+def _cjk_score(text: str) -> int:
+    cjk = sum(1 for c in text[:4000]
+              if "\u3400" <= c <= "\u9fff" or "\uf900" <= c <= "\ufaff")
+    bad = text[:4000].count("\ufffd")
+    ctrl = sum(1 for c in text[:4000] if ord(c) < 32 and c not in "\r\n\t\f\v")
+    return cjk * 3 - bad * 12 - ctrl * 2
+
+
+def detect_text_encoding(head: bytes) -> str:
+    """Windows 中文 txt 常是 GBK/GB18030，先认 BOM，再按 UTF-8 → GB18030 试探，
+    最后用中文字符密度打分，避免含少量坏字节的文件落到 latin-1 变乱码。"""
+    if head.startswith(b"\xef\xbb\xbf"):
+        return "utf-8-sig"
+    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return "utf-16"
+    # 无 BOM 的 UTF-16：ASCII 文本的奇数/偶数字节几乎全是 0x00
+    s = head[:4096]
+    if len(s) >= 8:
+        ev, od = s[0::2], s[1::2]
+        if od.count(0) / len(od) > 0.6 and ev.count(0) / len(ev) < 0.05:
+            return "utf-16le"
+        if ev.count(0) / len(ev) > 0.6 and od.count(0) / len(od) < 0.05:
+            return "utf-16be"
+    if _sample_decodes(head, "utf-8"):
+        return "utf-8"
+    if _sample_decodes(head, "gb18030"):
+        return "gb18030"
+    # 文件里混了少量非法字节：按中文密度挑最合适的编码，而不是直接 latin-1
+    best, best_score = "latin-1", -10 ** 9
+    for enc in ("gb18030", "utf-8", "big5", "latin-1"):
+        txt = head[:max(0, len(head) - 3)].decode(enc, errors="replace")
+        sc = _cjk_score(txt)
+        if sc > best_score:
+            best, best_score = enc, sc
+    return best
+
+
+TEXT_ENC_ALIASES = {
+    "auto": "", "utf8": "utf-8", "utf-8": "utf-8", "utf-8-sig": "utf-8-sig",
+    "gbk": "gb18030", "gb2312": "gb18030", "gb18030": "gb18030",
+    "big5": "big5", "cp950": "big5",
+    "utf-16": "utf-16", "utf-16le": "utf-16le", "utf-16be": "utf-16be",
+    "latin1": "latin-1", "latin-1": "latin-1",
+}
+
 COUNT_TTL = 25.0
 
 _lock = threading.Lock()
-_count_cache: dict[str, tuple[float, tuple[int, int, int, int]]] = {}
+_count_cache: dict[str, tuple[float, tuple[int, int, int, int, int, int]]] = {}
 
 
 # ------------------------------------------------------------------ Blender .blend 转换
@@ -1374,6 +1460,14 @@ def is_model(name: str) -> bool:
     return os.path.splitext(name)[1].lower() in MODEL_EXTS
 
 
+def is_pdf(name: str) -> bool:
+    return os.path.splitext(name)[1].lower() in PDF_EXTS
+
+
+def is_text(name: str) -> bool:
+    return os.path.splitext(name)[1].lower() in TEXT_EXTS
+
+
 def media_kind(name: str) -> str:
     if is_video(name):
         return "vid"
@@ -1383,6 +1477,10 @@ def media_kind(name: str) -> str:
         return "aud"
     if is_model(name):
         return "3d"
+    if is_pdf(name):
+        return "pdf"
+    if is_text(name):
+        return "txt"
     return ""
 
 
@@ -1498,7 +1596,7 @@ def browse_dir(path: str) -> dict:
     if not os.path.isdir(p):
         raise FileNotFoundError("目录不存在")
     dirs: list[dict] = []
-    vcount = icount = acount = mcount = 0
+    vcount = icount = acount = mcount = tcount = pcount = 0
     try:
         with os.scandir(p) as it:
             for e in it:
@@ -1508,10 +1606,11 @@ def browse_dir(path: str) -> dict:
                                 "System Volume Information", "Recovery",
                                 "Config.Msi", "Windows", "Windows.old"):
                             continue
-                        dv, di, da, dm = count_media_flat(e.path)
+                        dv, di, da, dm, dt, dp = count_media_flat(e.path)
                         dirs.append({"name": e.name, "path": e.path,
                                      "videos": dv, "images": di,
-                                     "audios": da, "models": dm})
+                                     "audios": da, "models": dm,
+                                     "texts": dt, "pdfs": dp})
                     elif e.is_file(follow_symlinks=False):
                         if is_video(e.name):
                             vcount += 1
@@ -1521,6 +1620,10 @@ def browse_dir(path: str) -> dict:
                             acount += 1
                         elif is_model(e.name):
                             mcount += 1
+                        elif is_pdf(e.name):
+                            pcount += 1
+                        elif is_text(e.name):
+                            tcount += 1
                 except OSError:
                     continue
     except OSError as exc:
@@ -1529,7 +1632,8 @@ def browse_dir(path: str) -> dict:
     parent = None if os.path.dirname(p) == p else os.path.dirname(p)
     return {"path": p, "parent": parent, "dirs": dirs, "drives": False,
             "self": {"videos": vcount, "images": icount,
-                     "audios": acount, "models": mcount, "dirs": len(dirs)}}
+                     "audios": acount, "models": mcount,
+                     "texts": tcount, "pdfs": pcount, "dirs": len(dirs)}}
 
 
 def count_direct_videos(path: str) -> int:
@@ -1548,14 +1652,14 @@ def count_direct_videos(path: str) -> int:
 
 
 # ------------------------------------------------------------------ 扫描
-def count_media(path: str) -> tuple[int, int, int, int]:
-    """目录下（含子目录）的视频数、图片数、音频数、3D 模型数。一次遍历同时算这四种。"""
+def count_media(path: str) -> tuple[int, int, int, int, int, int]:
+    """目录下（含子目录）的视频/图片/音频/3D/文本/PDF 数。一次遍历同时算这六种。"""
     now = time.time()
     with _lock:
         hit = _count_cache.get(path)
         if hit and now - hit[0] < COUNT_TTL:
             return hit[1]
-    nv = ni = na = nm = 0
+    nv = ni = na = nm = nt = np_ = 0
     try:
         for dirpath, dirnames, files in os.walk(path):
             dirnames[:] = [d for d in dirnames if not skip_dir(d)]
@@ -1568,13 +1672,17 @@ def count_media(path: str) -> tuple[int, int, int, int]:
                     na += 1
                 elif is_model(f):
                     nm += 1
-            if nv + ni + na + nm > 20000:
+                elif is_pdf(f):
+                    np_ += 1
+                elif is_text(f):
+                    nt += 1
+            if nv + ni + na + nm + nt + np_ > 20000:
                 break
     except Exception:  # noqa: BLE001
         pass
     with _lock:
-        _count_cache[path] = (now, (nv, ni, na, nm))
-    return nv, ni, na, nm
+        _count_cache[path] = (now, (nv, ni, na, nm, nt, np_))
+    return nv, ni, na, nm, nt, np_
 
 
 def count_videos(path: str) -> int:
@@ -1593,10 +1701,18 @@ def count_models(path: str) -> int:
     return count_media(path)[3]
 
 
-def count_media_flat(path: str) -> tuple[int, int, int, int]:
-    """只数当前这一层的视频/图片/音频/3D 模型，给选择文件夹用。
+def count_texts(path: str) -> int:
+    return count_media(path)[4]
+
+
+def count_pdfs(path: str) -> int:
+    return count_media(path)[5]
+
+
+def count_media_flat(path: str) -> tuple[int, int, int, int, int, int]:
+    """只数当前这一层的视频/图片/音频/3D/文本/PDF，给选择文件夹用。
     目录选择器如果对每个子目录都递归统计，遇到大目录会卡住几十秒。"""
-    nv = ni = na = nm = 0
+    nv = ni = na = nm = nt = np_ = 0
     try:
         with os.scandir(path) as it:
             for e in it:
@@ -1613,9 +1729,13 @@ def count_media_flat(path: str) -> tuple[int, int, int, int]:
                     na += 1
                 elif is_model(e.name):
                     nm += 1
+                elif is_pdf(e.name):
+                    np_ += 1
+                elif is_text(e.name):
+                    nt += 1
     except OSError:
         pass
-    return nv, ni, na, nm
+    return nv, ni, na, nm, nt, np_
 
 
 def clear_cache():
@@ -1650,7 +1770,7 @@ def list_dir(rel: str) -> dict:
     abs_dir = ROOT.resolve(rel)
     if not os.path.isdir(abs_dir):
         raise FileNotFoundError("目录不存在")
-    dirs, videos, images, audios, models = [], [], [], [], []
+    dirs, videos, images, audios, models, texts, pdfs = [], [], [], [], [], [], []
     try:
         with os.scandir(abs_dir) as it:
             for e in it:
@@ -1659,7 +1779,7 @@ def list_dir(rel: str) -> dict:
                         if skip_dir(e.name):
                             continue
                         st = e.stat(follow_symlinks=False)
-                        nv, ni, na, nm = count_media(e.path)
+                        nv, ni, na, nm, nt, np_ = count_media(e.path)
                         dirs.append({
                             "name": e.name,
                             "path": ROOT.rel(e.path),
@@ -1667,6 +1787,8 @@ def list_dir(rel: str) -> dict:
                             "imgCount": ni,
                             "audioCount": na,
                             "modelCount": nm,
+                            "textCount": nt,
+                            "pdfCount": np_,
                             "subs": has_subdir(e.path),
                             "mtime": st.st_mtime,
                         })
@@ -1693,6 +1815,12 @@ def list_dir(rel: str) -> dict:
                         elif is_model(e.name):
                             item["kind"] = "3d"
                             models.append(item)
+                        elif is_pdf(e.name):
+                            item["kind"] = "pdf"
+                            pdfs.append(item)
+                        elif is_text(e.name):
+                            item["kind"] = "txt"
+                            texts.append(item)
                 except OSError:
                     continue
     except OSError as exc:
@@ -1706,7 +1834,7 @@ def list_dir(rel: str) -> dict:
         extra = []
         for m in ROOT.mounts:
             try:
-                mv, mi, ma, mm = count_media(m["path"])
+                mv, mi, ma, mm, mt, mp_ = count_media(m["path"])
                 extra.append({
                     "name": m["name"],
                     "path": "@" + m["id"],
@@ -1714,6 +1842,8 @@ def list_dir(rel: str) -> dict:
                     "imgCount": mi,
                     "audioCount": ma,
                     "modelCount": mm,
+                    "textCount": mt,
+                    "pdfCount": mp_,
                     "subs": has_subdir(m["path"]),
                     "mtime": 0,
                     "mount": True,
@@ -1728,6 +1858,8 @@ def list_dir(rel: str) -> dict:
     images.sort(key=lambda v: natkey(v["name"]))
     audios.sort(key=lambda v: natkey(v["name"]))
     models.sort(key=lambda v: natkey(v["name"]))
+    texts.sort(key=lambda v: natkey(v["name"]))
+    pdfs.sort(key=lambda v: natkey(v["name"]))
 
     crumbs = []
     if mount is not None:
@@ -1759,10 +1891,14 @@ def list_dir(rel: str) -> dict:
         "images": images,
         "audios": audios,
         "models": models,
+        "texts": texts,
+        "pdfs": pdfs,
         "total": len(videos),
         "totalImages": len(images),
         "totalAudios": len(audios),
         "totalModels": len(models),
+        "totalTexts": len(texts),
+        "totalPdfs": len(pdfs),
     }
 
 
@@ -1993,7 +2129,7 @@ def delete_media(paths: list) -> dict:
                 failed.append({"path": rel, "why": "程序目录不能删"})
                 continue
             vids, pics = _media_under(p)
-            cv, ci, ca, cm = count_media(p)
+            cv, ci, ca, cm, ct, cp_ = count_media(p)
             thumbs, ckeys, sides = [], [], []
             for v in vids + pics:
                 try:
@@ -2012,7 +2148,7 @@ def delete_media(paths: list) -> dict:
                 continue
             removed.append(rel)
             folders.append({"path": rel, "videos": cv, "images": ci,
-                            "audios": ca, "models": cm})
+                            "audios": ca, "models": cm, "texts": ct, "pdfs": cp_})
             for k in thumbs + sides:
                 if not k:
                     continue
@@ -2032,9 +2168,10 @@ def delete_media(paths: list) -> dict:
                 pg_dirty = True
             continue
 
-        # ---------- 单个视频 / 图片 / 音频 / 3D 模型 ----------
-        if not (is_video(p) or is_image(p) or is_audio(p) or is_model(p)):
-            failed.append({"path": rel, "why": "不是视频、图片、音频或 3D 文件"})
+        # ---------- 单个媒体文件 ----------
+        if not (is_video(p) or is_image(p) or is_audio(p) or is_model(p)
+                or is_text(p) or is_pdf(p)):
+            failed.append({"path": rel, "why": "不是支持的媒体、文本或 PDF 文件"})
             continue
         try:
             key = _thumb_key(p)                       # 先算封面键，删完就没了
@@ -2164,6 +2301,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.qr(self._q(q, "text"))
             if path == "/api/blend-glb":
                 return self.api_blend_glb(self._q(q, "path"))
+            if path == "/api/text":
+                return self.api_text(self._q(q, "path"),
+                                     int(self._q(q, "offset") or 0),
+                                     int(self._q(q, "length") or TEXT_CHUNK),
+                                     self._q(q, "enc"))
             if path == "/thumb":
                 return self.thumb(self._q(q, "path"), self._q(q, "dir"))
             if path == "/img":
@@ -2339,7 +2481,7 @@ class Handler(BaseHTTPRequestHandler):
             "local": f"http://127.0.0.1:{port}",
             "host": socket.gethostname(),
             "qr": bool(segno),
-            "version": "1.2",
+            "version": "1.3",
             "ffmpeg": bool(ff_tools()[0]),
             "blender": bool(find_blender()),
         })
@@ -2381,7 +2523,57 @@ class Handler(BaseHTTPRequestHandler):
         self.json({"ok": True, "root": ROOT.name, "dirs": root_list["dirs"],
                    "videos": root_list["videos"], "images": root_list["images"],
                    "audios": root_list["audios"], "models": root_list["models"],
+                   "texts": root_list["texts"], "pdfs": root_list["pdfs"],
                    "recent": recent, "newest": newest})
+
+    def api_text(self, rel: str, offset: int = 0, length: int = TEXT_CHUNK,
+                 enc_hint: str = ""):
+        """分段读取纯文本，自动识别 UTF-8 / UTF-16 / GB18030，也支持手动指定编码。"""
+        p = ROOT.resolve(rel)
+        if not os.path.isfile(p) or not is_text(p):
+            return self.err(404, "文本文件不存在")
+        hint = (enc_hint or "").strip().lower()
+        if hint and hint != "auto":
+            if hint not in TEXT_ENC_ALIASES:
+                return self.err(400, "不支持的编码：" + hint)
+            forced = TEXT_ENC_ALIASES[hint]
+        else:
+            forced = None
+        try:
+            size = os.path.getsize(p)
+            off = max(0, min(size, int(offset)))
+            n = max(0, min(TEXT_CHUNK_MAX, int(length)))
+            with open(p, "rb") as f:
+                head = f.read(min(size, 65536))
+                enc = forced or detect_text_encoding(head)
+                if enc == "utf-16":
+                    off, n = 0, min(size, TEXT_CHUNK_MAX)
+                f.seek(off)
+                raw = f.read(n)
+            # 分段边界可能切在多字节字符中间：开头丢掉续字节，并修正实际起始位置
+            start = off
+            multi = enc in ("utf-8", "utf-8-sig", "gb18030", "gbk", "big5")
+            if off > 0 and multi:
+                while raw and (raw[0] & 0xC0) == 0x80:
+                    raw = raw[1:]
+                    start += 1
+            text = raw.decode(enc, errors="replace")
+            if start == 0:
+                text = text.lstrip("\ufeff")
+            consumed = len(raw)
+            if multi and start + consumed < size:
+                # 末尾若剩半个多字节字符（最多 3 字节），退掉再解，避免把半个字留在下一段
+                while text.endswith("\ufffd") and consumed > 0 and consumed <= 3:
+                    consumed -= 1
+                    text = raw[:consumed].decode(enc, errors="replace")
+            return self.json({
+                "ok": True, "path": rel, "encoding": enc,
+                "size": size, "offset": start, "next": start + consumed,
+                "more": (start + consumed) < size,
+                "text": text,
+            })
+        except (ValueError, OSError) as exc:
+            return self.err(500, "读取文本失败：" + str(exc))
 
     def stream(self, rel: str, mode: str = ""):
         p = ROOT.resolve(rel)
@@ -2398,8 +2590,19 @@ class Handler(BaseHTTPRequestHandler):
         if os.path.splitext(p)[1].lower() in (".mp4", ".m4v", ".mov"):
             lay = faststart_layout(p)
         size = lay["size"] if lay else real
-        ctype = MIME.get(os.path.splitext(p)[1].lower(),
-                         "application/octet-stream")
+        ext = os.path.splitext(p)[1].lower()
+        ctype = MIME.get(ext, "application/octet-stream")
+        # 文本原文件用「新窗口打开」时，按实际编码声明 charset，避免 GBK 文件被当 UTF-8 显示乱码
+        if ext in TEXT_EXTS:
+            try:
+                with open(p, "rb") as f:
+                    enc = detect_text_encoding(f.read(65536))
+                cmap = {"gb18030": "gb18030", "big5": "big5", "utf-16": "utf-16",
+                        "utf-16le": "utf-16le", "utf-16be": "utf-16be",
+                        "latin-1": "iso-8859-1"}
+                ctype = ctype.split(";")[0].strip() + "; charset=" + cmap.get(enc, "utf-8")
+            except OSError:
+                pass
         etag = '"%x-%x-%x"' % (int(os.path.getmtime(p)), real,
                               1 if lay else 0)
         if self.headers.get("If-None-Match") == etag:

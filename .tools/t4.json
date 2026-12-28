@@ -1,0 +1,41 @@
+[
+ {
+  "wait": 800
+ },
+ {
+  "eval": "(() => { const c=document.querySelector('#grid .card[data-path=\"旧编码GBK.txt\"]'); c.click(); c.dispatchEvent(new MouseEvent('dblclick',{bubbles:true, cancelable:true})); return 'FIRED'; })()"
+ },
+ {
+  "wait": 800
+ },
+ {
+  "eval": "({open: !document.querySelector('#docv').hidden, name: document.querySelector('#docName').textContent, sub: document.querySelector('#docSub').textContent, stat: document.querySelector('#docStat').textContent, head: document.querySelector('#docText').textContent.slice(0,60), font: document.querySelector('#docText').style.fontSize, bodyClass: document.body.className})"
+ },
+ {
+  "shot": "docs-text.png"
+ },
+ {
+  "click": "#docFont"
+ },
+ {
+  "eval": "({font: document.querySelector('#docText').style.fontSize})"
+ },
+ {
+  "click": "#docClose"
+ },
+ {
+  "wait": 300
+ },
+ {
+  "eval": "(() => { const c=document.querySelector('#grid .card[data-kind=\"pdf\"]'); c.click(); c.dispatchEvent(new MouseEvent('dblclick',{bubbles:true, cancelable:true})); return 'FIRED'; })()"
+ },
+ {
+  "wait": 800
+ },
+ {
+  "eval": "({open: !document.querySelector('#pdfv').hidden, name: document.querySelector('#pdfName').textContent, sub: document.querySelector('#pdfSub').textContent, frameSrc: document.querySelector('#pdfFrame').getAttribute('src'), openHref: document.querySelector('#pdfOpen').getAttribute('href'), bodyClass: document.body.className})"
+ },
+ {
+  "shot": "docs-pdf.png"
+ }
+]

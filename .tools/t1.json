@@ -1,0 +1,5 @@
+[
+  {"wait": 2500},
+  {"eval": "({docName: document.querySelector('#docName') && document.querySelector('#docName').textContent, stat: document.querySelector('#docStat') && document.querySelector('#docStat').textContent, first: document.querySelector('#docText') && document.querySelector('#docText').textContent.slice(0,120), fontBtn: document.querySelector('#docFont') && document.querySelector('#docFont').textContent})"},
+  {"shot": "doc-before.png"}
+]
