@@ -22,3 +22,8 @@ __pycache__/
 
 # 工作区本地数据
 .workbuddy/
+
+# 临时自查 / 测试目录
+.tools/
+.shots/
+.tmp_test/
